@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+kaggle.json
+MD_files/tokens
+tokens
+data/output/*.parquet
+data/output/*.csv
+data/output/*.json
+!data/dataset-metadata.json
+results/raw_predictions/
+.DS_Store
