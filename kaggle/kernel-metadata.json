@@ -1,0 +1,18 @@
+{
+  "id": "rana2hin/banking-fewshot-tabpfn-benchmark",
+  "title": "Banking Few-Shot TabPFN Benchmark",
+  "code_file": "run_kaggle.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "rana2hin/digital-banking-fewshot-synthetic-ledger"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}

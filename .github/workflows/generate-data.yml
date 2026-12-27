@@ -1,0 +1,65 @@
+name: 2 - Generate & Publish Synthetic Dataset to Kaggle
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "data/src/**"
+      - "data/config.yaml"
+      - "data/dataset-metadata.json"
+  workflow_dispatch:
+    inputs:
+      smoke_mode:
+        description: "Run fast smoke dataset (24k rows)"
+        required: false
+        default: "false"
+
+concurrency:
+  group: generate-data-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-publish-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Install data generation dependencies
+        run: pip install numpy pandas pyarrow pyyaml scikit-learn kaggle
+
+      - name: Generate synthetic banking ledger
+        run: |
+          mkdir -p data/output
+          if [ "${{ github.event.inputs.smoke_mode }}" = "true" ]; then
+            python data/src/generate_data.py --config data/config.yaml --fast-smoke
+          else
+            python data/src/generate_data.py --config data/config.yaml
+          fi
+
+      - name: Run statistical, zero-leakage & non-triviality validation gate
+        run: |
+          if [ "${{ github.event.inputs.smoke_mode }}" = "true" ]; then
+            python data/src/validate_data.py --config data/config.yaml --data data/output/digital_banking_ledger.parquet --fast-smoke
+          else
+            python data/src/validate_data.py --config data/config.yaml --data data/output/digital_banking_ledger.parquet
+          fi
+
+      - name: Publish dataset to Kaggle Datasets (create if new, else version)
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          set -euo pipefail
+          rm -f data/output/.gitkeep
+          cp data/dataset-metadata.json data/output/dataset-metadata.json
+          MSG="Auto-update synthetic banking ledger (${GITHUB_SHA::7})"
+          if ! kaggle datasets version -p data/output -m "$MSG" --dir-mode zip; then
+            echo "Dataset does not exist yet on Kaggle; creating initial version..."
+            kaggle datasets create -p data/output --dir-mode zip
+          fi

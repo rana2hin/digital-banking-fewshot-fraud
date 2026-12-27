@@ -1,0 +1,29 @@
+project:
+  name: "open_set_fewshot_banking_fraud"
+  seeds: [11, 22, 33, 44, 55]
+  smoke_seeds: [11]
+
+splits:
+  base_train_end_day: 75
+  val_end_day: 90
+  waves:
+    - {class_id: 4, name: "wave1_mfs_layering", start_day: 91, end_day: 120}
+    - {class_id: 5, name: "wave2_threshold_probe", start_day: 121, end_day: 150}
+    - {class_id: 6, name: "wave3_dormant_drain", start_day: 151, end_day: 180}
+
+few_shot:
+  k_values: [0, 5, 10, 20]
+  prior_wave_retention_cap: 50
+  eval_horizon_hours: 72
+
+models:
+  tabpfn_max_ctx: 8000
+  tabpfn_smoke_ctx: 4000
+  gbdt_early_stopping: 40
+  run_context_matched_gbdt_ablation: true
+
+calibration:
+  fpr_targets: [0.005, 0.01]
+  openset_known_quantile_conf: 0.10
+  openset_known_quantile_entropy: 0.90
+  tier1_forward_fraction: 0.15

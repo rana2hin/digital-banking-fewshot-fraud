@@ -1,0 +1,37 @@
+name: 3 - Push & Run Analysis on Kaggle GPU
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "src/**"
+      - "configs/**"
+      - "kaggle/**"
+  workflow_dispatch:
+
+concurrency:
+  group: run-kaggle-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  trigger-kaggle-gpu:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Kaggle CLI
+        run: pip install kaggle
+
+      - name: Push kernel to Kaggle (auto-starts GPU execution)
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          set -euo pipefail
+          kaggle kernels push -p kaggle/
+          echo "Kernel pushed successfully. Monitor with:"
+          echo "kaggle kernels status ${{ secrets.KAGGLE_USERNAME }}/banking-fewshot-tabpfn-benchmark"

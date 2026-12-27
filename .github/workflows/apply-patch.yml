@@ -1,0 +1,49 @@
+name: 1 - Apply Incoming Patch
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "patch/*.patch"
+      - "patch/*.diff"
+      - "!patch/applied/**"
+
+concurrency:
+  group: apply-patch-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  apply-patch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with GH_PAT
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GH_PAT }}
+          fetch-depth: 0
+
+      - name: Validate, apply, and archive patches
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          mkdir -p patch/applied
+
+          shopt -s nullglob
+          patches=(patch/*.patch patch/*.diff)
+          if [ ${#patches[@]} -eq 0 ]; then
+            echo "No pending patch files found."
+            exit 0
+          fi
+
+          for f in "${patches[@]}"; do
+            echo "Checking & applying $f ..."
+            git apply --3way --whitespace=nowarn "$f"
+            mv "$f" "patch/applied/$(basename "$f")"
+          done
+
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(patch): apply and archive ${#patches[@]} patch file(s)"
+            git push origin main
+          fi

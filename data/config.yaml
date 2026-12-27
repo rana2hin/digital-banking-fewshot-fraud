@@ -1,0 +1,98 @@
+master_seed: 20261225
+
+timeline:
+  start_date: "2026-01-01T00:00:00+06:00"
+  days: 180
+  timezone: "Asia/Dhaka"
+
+population:
+  n_accounts: 4000
+  smoke_n_accounts: 800
+  dormant_account_share: 0.08
+  min_dormant_days: 45
+  max_dormant_days: 120
+
+channels:
+  - mobile_app
+  - internet_banking
+  - card_ecom_pos
+  - instant_transfer_rail
+
+personas:
+  salaried:
+    share: 0.40
+    inflow_lognormal_mu: 10.9
+    inflow_lognormal_sigma: 0.45
+    balance_lognormal_mu: 11.3
+    balance_lognormal_sigma: 0.70
+    txn_rate_gamma_shape: 4.0
+    txn_rate_gamma_scale: 0.35
+    channel_mix: {mobile_app: 0.45, internet_banking: 0.12, card_ecom_pos: 0.28, instant_transfer_rail: 0.15}
+  sme_merchant:
+    share: 0.25
+    inflow_lognormal_mu: 12.6
+    inflow_lognormal_sigma: 0.80
+    balance_lognormal_mu: 12.8
+    balance_lognormal_sigma: 0.85
+    txn_rate_gamma_shape: 5.0
+    txn_rate_gamma_scale: 0.55
+    channel_mix: {mobile_app: 0.20, internet_banking: 0.30, card_ecom_pos: 0.10, instant_transfer_rail: 0.40}
+  student:
+    share: 0.20
+    inflow_lognormal_mu: 9.4
+    inflow_lognormal_sigma: 0.55
+    balance_lognormal_mu: 9.3
+    balance_lognormal_sigma: 0.65
+    txn_rate_gamma_shape: 3.0
+    txn_rate_gamma_scale: 0.35
+    channel_mix: {mobile_app: 0.62, internet_banking: 0.08, card_ecom_pos: 0.22, instant_transfer_rail: 0.08}
+  retail_general:
+    share: 0.15
+    inflow_lognormal_mu: 10.5
+    inflow_lognormal_sigma: 0.65
+    balance_lognormal_mu: 10.6
+    balance_lognormal_sigma: 0.75
+    txn_rate_gamma_shape: 3.5
+    txn_rate_gamma_scale: 0.35
+    channel_mix: {mobile_app: 0.40, internet_banking: 0.15, card_ecom_pos: 0.25, instant_transfer_rail: 0.20}
+
+divisions:
+  - {name: "Dhaka", share: 0.48, lat: 23.8103, lon: 90.4125}
+  - {name: "Chattogram", share: 0.16, lat: 22.3569, lon: 91.7832}
+  - {name: "Sylhet", share: 0.09, lat: 24.8949, lon: 91.8687}
+  - {name: "Rajshahi", share: 0.07, lat: 24.3745, lon: 88.6042}
+  - {name: "Khulna", share: 0.07, lat: 22.8456, lon: 89.5403}
+  - {name: "Rangpur", share: 0.05, lat: 25.7439, lon: 89.2752}
+  - {name: "Barishal", share: 0.04, lat: 22.7010, lon: 90.3535}
+  - {name: "Mymensingh", share: 0.04, lat: 24.7471, lon: 90.4203}
+
+benign_edge_cases:
+  device_upgrade_share: 0.010
+  travel_share: 0.010
+  festival_salary_spike_share: 0.012
+  split_bill_micro_share: 0.008
+  dormant_return_share: 0.005
+
+attacks:
+  jitter_std: 0.10
+  known:
+    known_cred_ato: {class_id: 1, start_day: 1, end_day: 180, target_txns: 650}
+    known_card_bin: {class_id: 2, start_day: 1, end_day: 180, target_txns: 650}
+    known_app_scam: {class_id: 3, start_day: 1, end_day: 180, target_txns: 550}
+  waves:
+    wave1_mfs_layering: {class_id: 4, start_day: 91, end_day: 180, target_txns: 260}
+    wave2_threshold_probe: {class_id: 5, start_day: 121, end_day: 180, target_txns: 250}
+    wave3_dormant_drain: {class_id: 6, start_day: 151, end_day: 180, target_txns: 240}
+
+validation:
+  max_single_feature_auc: 0.95
+  min_wave_total: 200
+  min_wave_first_72h: 40
+  smoke_min_wave_total: 40
+  smoke_min_wave_first_72h: 8
+  proportion_tolerance: 0.03
+
+output:
+  dir: "data/output"
+  parquet_filename: "digital_banking_ledger.parquet"
+  manifest_filename: "dataset_manifest.json"
