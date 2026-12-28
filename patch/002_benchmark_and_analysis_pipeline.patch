@@ -1,0 +1,2015 @@
+diff --git a/src/__init__.py b/src/__init__.py
+new file mode 100644
+index 0000000..7eb2e97
+--- /dev/null
++++ b/src/__init__.py
+@@ -0,0 +1 @@
++"""Open-set few-shot digital banking threat detection & attribution benchmark."""
+diff --git a/src/analyze_results.py b/src/analyze_results.py
+new file mode 100644
+index 0000000..3b61da6
+--- /dev/null
++++ b/src/analyze_results.py
+@@ -0,0 +1,394 @@
++"""Generate 4 publication LaTeX/CSV tables and 4 300-DPI figures from benchmark results."""
++
++from __future__ import annotations
++
++import argparse
++from pathlib import Path
++
++import matplotlib
++matplotlib.use("Agg")
++import matplotlib.pyplot as plt
++import numpy as np
++import pandas as pd
++import seaborn as sns
++
++from src.metrics import paired_significance
++
++MODEL_ORDER = ["TabPFN-3.5", "TabPFN-3.5-Fast", "XGBoost", "LightGBM", "CatBoost"]
++PALETTE = {
++    "TabPFN-3.5": "#1B4F72",
++    "TabPFN-3.5-Fast": "#2E86C1",
++    "XGBoost": "#C0392B",
++    "LightGBM": "#D68910",
++    "CatBoost": "#1E8449",
++}
++
++
++def _fmt_mean_std(vals: pd.Series, pct: bool = False, decimals: int = 3) -> str:
++    clean = vals.dropna()
++    if len(clean) == 0:
++        return "--"
++    mult = 100.0 if pct else 1.0
++    m = float(clean.mean()) * mult
++    s = float(clean.std(ddof=1)) * mult if len(clean) > 1 else 0.0
++    return f"{m:.{decimals}f} ± {s:.{decimals}f}"
++
++
++def _write_csv_and_latex(df: pd.DataFrame, out_base: Path, caption: str, label: str) -> None:
++    df.to_csv(out_base.with_suffix(".csv"), index=False)
++    # Build clean booktabs LaTeX table without requiring jinja2
++    cols = list(df.columns)
++    col_spec = "l" + "c" * (len(cols) - 1)
++    lines = [
++        "\\begin{table}[t]",
++        "\\centering",
++        f"\\caption{{{caption}}}",
++        f"\\label{{{label}}}",
++        f"\\begin{{tabular}}{{{col_spec}}}",
++        "\\toprule",
++        " & ".join(str(c).replace("_", "\\_").replace("%", "\\%") for c in cols) + " \\\\",
++        "\\midrule",
++    ]
++    for _, row in df.iterrows():
++        cells = [
++            str(row[c]).replace("_", "\\_").replace("%", "\\%").replace("±", "$\\pm$")
++            for c in cols
++        ]
++        lines.append(" & ".join(cells) + " \\\\")
++    lines.extend(["\\bottomrule", "\\end{tabular}", "\\end{table}", ""])
++    out_base.with_suffix(".tex").write_text("\n".join(lines), encoding="utf-8")
++
++
++def generate_tables(
++    bench_df: pd.DataFrame,
++    lat_df: pd.DataFrame,
++    tier2_df: pd.DataFrame,
++    tables_dir: Path,
++) -> None:
++    primary = bench_df[bench_df["regime"].isin(["context_8k", "full_history"])].copy()
++    models_present = [m for m in MODEL_ORDER if m in primary["model"].unique()]
++    k_vals = sorted(primary["k"].unique().tolist())
++
++    # ------------------------------------------------------------------
++    # Table 1: Binary Recall @ 0.5% / 1.0% FPR, PR-AUC, 72h Value Intercepted
++    # ------------------------------------------------------------------
++    t1_rows = []
++    for k in k_vals:
++        sub_k = primary[primary["k"] == k]
++        for m in models_present:
++            sub = sub_k[sub_k["model"] == m]
++            t1_rows.append({
++                "Shots (k)": k,
++                "Model": m,
++                "Recall @ 0.5% FPR": _fmt_mean_std(sub["recall_at_0.5_fpr"], pct=True, decimals=1),
++                "Recall @ 1.0% FPR": _fmt_mean_std(sub["recall_at_1.0_fpr"], pct=True, decimals=1),
++                "PR-AUC": _fmt_mean_std(sub["pr_auc_binary"], pct=False, decimals=3),
++                "72h Value Int. (%)": _fmt_mean_std(
++                    sub["value_intercepted_72h_pct_1.0"], pct=False, decimals=1
++                ),
++                "72h Value Int. (BDT)": _fmt_mean_std(
++                    sub["value_intercepted_72h_bdt_1.0"], pct=False, decimals=0
++                ),
++            })
++    _write_csv_and_latex(
++        pd.DataFrame(t1_rows),
++        tables_dir / "table1_binary_72h",
++        "Binary Threat Interception at Fixed 0.5\\% / 1.0\\% FPR and 72-Hour Value Intercepted (Mean $\\pm$ SD across seeds and waves).",
++        "tab:binary_72h",
++    )
++
++    # ------------------------------------------------------------------
++    # Table 2: Multi-Class Attribution (Attack-only Macro-F1 & Per-Wave Recall)
++    # ------------------------------------------------------------------
++    t2_rows = []
++    k_pos = [k for k in k_vals if k > 0]
++    waves = sorted(primary["wave_name"].unique().tolist())
++    for k in k_pos:
++        sub_k = primary[primary["k"] == k]
++        for m in models_present:
++            sub = sub_k[sub_k["model"] == m]
++            row = {
++                "Shots (k)": k,
++                "Model": m,
++                "Attack Macro-F1": _fmt_mean_std(sub["macro_f1_attacks"], pct=False, decimals=3),
++            }
++            for w in waves:
++                w_short = w.split("_")[0].upper()
++                sub_w = sub[sub["wave_name"] == w]
++                row[f"{w_short} Recall (%)"] = _fmt_mean_std(
++                    sub_w["wave_recall_multiclass"], pct=True, decimals=1
++                )
++            t2_rows.append(row)
++    _write_csv_and_latex(
++        pd.DataFrame(t2_rows),
++        tables_dir / "table2_multiclass_attribution",
++        "Multi-Class Attack Attribution: Attack-Only Macro-F1 and Per-Wave Attribution Recall at $k > 0$.",
++        "tab:multiclass",
++    )
++
++    # ------------------------------------------------------------------
++    # Table 3: Open-Set Novelty at k=0 & Known-Attack Retention Delta F1
++    # ------------------------------------------------------------------
++    t3_rows = []
++    sub_k0 = primary[primary["k"] == 0]
++    sub_kmax = primary[primary["k"] == max(k_vals)]
++    for m in models_present:
++        m0 = sub_k0[sub_k0["model"] == m]
++        mmax = sub_kmax[sub_kmax["model"] == m]
++        t3_rows.append({
++            "Model": m,
++            "Unknown Discovery Rate @ k=0 (%)": _fmt_mean_std(
++                m0["unknown_discovery_rate"], pct=True, decimals=1
++            ),
++            "Open-Set Entropy AUROC @ k=0": _fmt_mean_std(
++                m0["openset_entropy_auroc"], pct=False, decimals=3
++            ),
++            f"Known Retention Delta F1 (k={max(k_vals)})": _fmt_mean_std(
++                mmax["known_retention_delta_f1"], pct=False, decimals=4
++            ),
++        })
++    _write_csv_and_latex(
++        pd.DataFrame(t3_rows),
++        tables_dir / "table3_openset_retention",
++        "Open-Set Emerging Threat Discovery at $k=0$ and Known-Attack Retention ($\\Delta$ Macro-F1) After Onboarding.",
++        "tab:openset_retention",
++    )
++
++    # ------------------------------------------------------------------
++    # Table 4: Inference Latency & Two-Stage Tier-1 -> Tier-2 Throughput
++    # ------------------------------------------------------------------
++    t4_rows = []
++    for m in models_present:
++        l_sub = lat_df[lat_df["model"] == m]
++        t2_sub = tier2_df[tier2_df["model"] == m] if len(tier2_df) > 0 else pd.DataFrame()
++        t4_rows.append({
++            "Model": m,
++            "Hardware": str(l_sub["hardware"].iloc[0]) if len(l_sub) else "--",
++            "p50 (ms/1k)": f"{float(l_sub['median_ms_per_1k'].iloc[0]):.1f}" if len(l_sub) else "--",
++            "p95 (ms/1k)": f"{float(l_sub['p95_ms_per_1k'].iloc[0]):.1f}" if len(l_sub) else "--",
++            "Tier-2 Eff. TPS": f"{float(l_sub['tier2_effective_tps'].iloc[0]):,.0f}" if len(l_sub) else "--",
++            "Tier-2 Recall Retention (%)": (
++                _fmt_mean_std(t2_sub["recall_retention_ratio"], pct=True, decimals=1)
++                if len(t2_sub)
++                else "--"
++            ),
++        })
++    _write_csv_and_latex(
++        pd.DataFrame(t4_rows),
++        tables_dir / "table4_latency_tier2",
++        "Inference Latency (p50, p95 ms per 1,000 Transactions) and Two-Stage Tier-1 $\\to$ Tier-2 Throughput & Recall Retention.",
++        "tab:latency_tier2",
++    )
++
++    # Paired statistical significance summary: TabPFN-3.5 vs strongest GBDT
++    sig_rows = []
++    if "TabPFN-3.5" in models_present:
++        gbdt_sub = primary[primary["model"].isin(["XGBoost", "LightGBM", "CatBoost"])]
++        if len(gbdt_sub) > 0:
++            best_gbdt = (
++                gbdt_sub.groupby("model")["macro_f1_attacks"].mean().idxmax()
++            )
++            for k in k_vals:
++                a_df = primary[(primary["model"] == "TabPFN-3.5") & (primary["k"] == k)].sort_values(
++                    ["wave_class_id", "seed"]
++                )
++                b_df = primary[(primary["model"] == best_gbdt) & (primary["k"] == k)].sort_values(
++                    ["wave_class_id", "seed"]
++                )
++                if len(a_df) == len(b_df) and len(a_df) > 0:
++                    for metric in ["recall_at_1.0_fpr", "macro_f1_attacks", "value_intercepted_72h_pct_1.0"]:
++                        stat = paired_significance(
++                            a_df[metric].to_numpy(), b_df[metric].to_numpy()
++                        )
++                        sig_rows.append({
++                            "k": k,
++                            "metric": metric,
++                            "comparator": f"TabPFN-3.5 vs {best_gbdt}",
++                            **stat,
++                        })
++    if sig_rows:
++        pd.DataFrame(sig_rows).to_csv(tables_dir / "statistical_significance.csv", index=False)
++
++
++def generate_figures(
++    bench_df: pd.DataFrame,
++    preds_dir: Path,
++    figures_dir: Path,
++) -> None:
++    plt.rcParams.update({
++        "font.family": "DejaVu Sans",
++        "font.size": 10,
++        "axes.spines.top": False,
++        "axes.spines.right": False,
++    })
++
++    primary = bench_df[bench_df["regime"].isin(["context_8k", "full_history"])].copy()
++    models_present = [m for m in MODEL_ORDER if m in primary["model"].unique()]
++    k_vals = sorted(primary["k"].unique().tolist())
++
++    # ------------------------------------------------------------------
++    # Fig 1: 2-panel Few-Shot Curves (Binary Recall @ 1% FPR & Macro-F1)
++    # ------------------------------------------------------------------
++    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), dpi=300)
++    for ax, col, ylabel, title in [
++        (axes[0], "recall_at_1.0_fpr", "Binary Recall @ 1.0% FPR (%)", "Binary Interception vs. Shot Budget"),
++        (axes[1], "macro_f1_attacks", "Attack-Only Macro-F1", "Multi-Class Attribution vs. Shot Budget"),
++    ]:
++        mult = 100.0 if col == "recall_at_1.0_fpr" else 1.0
++        for m in models_present:
++            sub = primary[primary["model"] == m]
++            g = sub.groupby("k")[col]
++            means = g.mean().reindex(k_vals) * mult
++            stds = g.std().fillna(0.0).reindex(k_vals) * mult
++            color = PALETTE.get(m, "#333333")
++            ax.plot(k_vals, means, marker="o", linewidth=2.0, label=m, color=color)
++            ax.fill_between(k_vals, means - stds, means + stds, alpha=0.14, color=color)
++        ax.set_xticks(k_vals)
++        ax.set_xlabel("Confirmed Emerging-Wave Labels (k)")
++        ax.set_ylabel(ylabel)
++        ax.set_title(title, fontweight="bold")
++        ax.grid(True, linestyle="--", alpha=0.35)
++    axes[1].legend(frameon=False, loc="lower right", fontsize=8.5)
++    fig.tight_layout()
++    fig.savefig(figures_dir / "fig1_fewshot_curves.png", dpi=300)
++    fig.savefig(figures_dir / "fig1_fewshot_curves.pdf")
++    plt.close(fig)
++
++    # ------------------------------------------------------------------
++    # Fig 2: 72-Hour Value Intercepted Across Waves 1-3 (at k=10 or max k)
++    # ------------------------------------------------------------------
++    k_target = 10 if 10 in k_vals else max(k_vals)
++    sub_f2 = primary[primary["k"] == k_target]
++    waves = sorted(sub_f2["wave_name"].unique().tolist())
++    x = np.arange(len(waves))
++    width = 0.78 / max(len(models_present), 1)
++
++    fig, ax = plt.subplots(figsize=(9.5, 4.5), dpi=300)
++    for i, m in enumerate(models_present):
++        vals = [
++            float(sub_f2[(sub_f2["model"] == m) & (sub_f2["wave_name"] == w)]["value_intercepted_72h_pct_1.0"].mean())
++            for w in waves
++        ]
++        offset = (i - (len(models_present) - 1) / 2.0) * width
++        ax.bar(x + offset, vals, width=width * 0.92, label=m, color=PALETTE.get(m, "#555555"))
++    ax.set_xticks(x)
++    ax.set_xticklabels([w.replace("_", "\n") for w in waves])
++    ax.set_ylabel("72h Fraud Value Intercepted (% of BDT Exposure)")
++    ax.set_title(f"72-Hour Simulated Fraud Value Intercepted @ 1.0% FPR (k = {k_target})", fontweight="bold")
++    ax.set_ylim(0, 108)
++    ax.grid(True, axis="y", linestyle="--", alpha=0.35)
++    ax.legend(frameon=False, ncol=min(len(models_present), 5), loc="upper center", bbox_to_anchor=(0.5, -0.18))
++    fig.tight_layout()
++    fig.savefig(figures_dir / "fig2_72h_value_intercepted.png", dpi=300, bbox_inches="tight")
++    fig.savefig(figures_dir / "fig2_72h_value_intercepted.pdf", bbox_inches="tight")
++    plt.close(fig)
++
++    # ------------------------------------------------------------------
++    # Fig 3: Normalized Confusion Matrices (k=0 Open-Set vs k=20 Onboarded)
++    # ------------------------------------------------------------------
++    conf_path = preds_dir / "confusion_k0_vs_k20.npz"
++    if conf_path.exists():
++        c_data = np.load(conf_path)
++        if "y_true_k0" in c_data and "y_true_k20" in c_data:
++            w_cid = int(c_data["wave_class_id"][0])
++            true_classes = [0, 1, 2, 3, w_cid]
++            pred_classes = [0, 1, 2, 3, w_cid, -1]
++            t_labels = ["Legit", "ATO", "Card BIN", "APP Scam", f"Wave {w_cid-3}"]
++            p_labels = ["Legit", "ATO", "Card BIN", "APP Scam", f"Wave {w_cid-3}", "Unknown"]
++
++            fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.6), dpi=300)
++            for ax, yt, yp, title in [
++                (axes[0], c_data["y_true_k0"], c_data["y_pred_k0"], "k = 0 (Open-Set Discovery)"),
++                (axes[1], c_data["y_true_k20"], c_data["y_pred_k20"], f"k = {max(k_vals)} (Few-Shot Onboarded)"),
++            ]:
++                mat = np.zeros((len(true_classes), len(pred_classes)), dtype=float)
++                for r_i, tc in enumerate(true_classes):
++                    mask = yt == tc
++                    denom = max(int(np.sum(mask)), 1)
++                    for c_i, pc in enumerate(pred_classes):
++                        mat[r_i, c_i] = float(np.sum(mask & (yp == pc))) / denom
++                sns.heatmap(
++                    mat,
++                    annot=True,
++                    fmt=".2f",
++                    cmap="Blues",
++                    vmin=0.0,
++                    vmax=1.0,
++                    xticklabels=p_labels,
++                    yticklabels=t_labels,
++                    cbar=False,
++                    ax=ax,
++                )
++                ax.set_xlabel("Predicted Class")
++                ax.set_ylabel("True Class")
++                ax.set_title(title, fontweight="bold")
++            fig.tight_layout()
++            fig.savefig(figures_dir / "fig3_confusion_k0_vs_k20.png", dpi=300)
++            fig.savefig(figures_dir / "fig3_confusion_k0_vs_k20.pdf")
++            plt.close(fig)
++
++    # ------------------------------------------------------------------
++    # Fig 4: Open-Set Normalized Entropy KDE (Known Attacks vs Unseen Wave @ k=0)
++    # ------------------------------------------------------------------
++    ent_path = preds_dir / "openset_entropy_k0.npz"
++    if ent_path.exists():
++        e_data = np.load(ent_path)
++        yt = e_data["y_true_k0"]
++        ent = e_data["norm_ent_k0"]
++        eta = float(e_data["eta_entropy"][0])
++        w_cid = int(e_data["wave_class_id"][0])
++
++        known_ent = ent[(yt > 0) & (yt != w_cid)]
++        unseen_ent = ent[yt == w_cid]
++
++        fig, ax = plt.subplots(figsize=(7.5, 4.3), dpi=300)
++        if len(known_ent) > 1 and np.std(known_ent) > 1e-6:
++            sns.kdeplot(known_ent, fill=True, alpha=0.35, label="Known Attacks (Classes 1–3)", color="#1B4F72", ax=ax)
++        elif len(known_ent) > 0:
++            ax.hist(known_ent, bins=15, density=True, alpha=0.4, label="Known Attacks (Classes 1–3)", color="#1B4F72")
++        if len(unseen_ent) > 1 and np.std(unseen_ent) > 1e-6:
++            sns.kdeplot(unseen_ent, fill=True, alpha=0.35, label="Unseen Emerging Wave (k = 0)", color="#C0392B", ax=ax)
++        elif len(unseen_ent) > 0:
++            ax.hist(unseen_ent, bins=15, density=True, alpha=0.4, label="Unseen Emerging Wave (k = 0)", color="#C0392B")
++        ax.axvline(eta, color="#222222", linestyle="--", linewidth=1.6, label=f"Calibrated Gate η = {eta:.2f}")
++        ax.set_xlabel("Normalized Conditional Entropy (H_norm)")
++        ax.set_ylabel("Density")
++        ax.set_title("Open-Set Entropy Separation: Known Attacks vs. Unseen Wave (k = 0)", fontweight="bold")
++        ax.set_xlim(0.0, 1.05)
++        ax.grid(True, linestyle="--", alpha=0.35)
++        ax.legend(frameon=False)
++        fig.tight_layout()
++        fig.savefig(figures_dir / "fig4_openset_entropy_dist.png", dpi=300)
++        fig.savefig(figures_dir / "fig4_openset_entropy_dist.pdf")
++        plt.close(fig)
++
++
++def run_analysis(input_dir: Path, output_dir: Path) -> None:
++    metrics_dir = input_dir / "metrics"
++    preds_dir = input_dir / "predictions"
++    tables_dir = output_dir / "tables"
++    figures_dir = output_dir / "figures"
++    tables_dir.mkdir(parents=True, exist_ok=True)
++    figures_dir.mkdir(parents=True, exist_ok=True)
++
++    bench_df = pd.read_csv(metrics_dir / "benchmark_runs.csv")
++    lat_path = metrics_dir / "latency_results.csv"
++    lat_df = pd.read_csv(lat_path) if lat_path.exists() else pd.DataFrame()
++    t2_path = metrics_dir / "tier2_simulation.csv"
++    tier2_df = pd.read_csv(t2_path) if t2_path.exists() else pd.DataFrame()
++
++    generate_tables(bench_df, lat_df, tier2_df, tables_dir)
++    generate_figures(bench_df, preds_dir, figures_dir)
++    print(f"Exported 4 tables (.csv/.tex) to {tables_dir} and 4 figures (.png/.pdf) to {figures_dir}")
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description="Generate paper tables and figures.")
++    parser.add_argument("--input-dir", type=Path, default=Path("results"))
++    parser.add_argument("--output-dir", type=Path, default=Path("results"))
++    args = parser.parse_args()
++    run_analysis(args.input_dir, args.output_dir)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/src/data_splits.py b/src/data_splits.py
+new file mode 100644
+index 0000000..31cd087
+--- /dev/null
++++ b/src/data_splits.py
+@@ -0,0 +1,352 @@
++"""Chronological splits, leakage-free k-shot sampling & TabPFN context builder."""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++from typing import Any
++
++import numpy as np
++import pandas as pd
++
++NUMERIC_FEATURES: list[str] = [
++    "amount_bdt",
++    "log_amount",
++    "amount_to_balance_ratio",
++    "amount_zscore_user_30d",
++    "hour_sin",
++    "hour_cos",
++    "is_weekend",
++    "is_salary_window",
++    "is_new_device",
++    "device_age_days",
++    "is_new_ip_subnet",
++    "geo_distance_km",
++    "failed_logins_1h",
++    "otp_retries",
++    "session_duration_sec",
++    "login_to_txn_sec",
++    "account_age_days",
++    "days_since_last_txn",
++    "txn_count_1h",
++    "txn_count_24h",
++    "txn_sum_24h",
++    "small_txn_count_1h",
++    "distinct_channels_24h",
++    "amount_step_ratio",
++    "is_new_beneficiary",
++    "beneficiary_in_degree_24h",
++    "pass_through_ratio_1h",
++    "inflow_to_outflow_delay_min",
++]
++
++CATEGORICAL_FEATURES: list[str] = [
++    "channel",
++    "txn_type",
++    "user_persona",
++]
++
++ALL_FEATURES: list[str] = NUMERIC_FEATURES + CATEGORICAL_FEATURES
++CAT_FEATURE_INDICES: list[int] = list(
++    range(len(NUMERIC_FEATURES), len(NUMERIC_FEATURES) + len(CATEGORICAL_FEATURES))
++)
++
++EXCLUDED_METADATA_COLS: set[str] = {
++    "txn_id",
++    "account_id",
++    "timestamp",
++    "day_index",
++    "label_class",
++    "label_name",
++    "is_attack",
++    "is_benign_edge_case",
++    "sequence_id",
++}
++
++
++class SafeCategoricalEncoder:
++    """Leakage-free ordinal encoder fitted strictly on Base Train (Days 1-75)."""
++
++    def __init__(self, cat_cols: list[str] | None = None) -> None:
++        self.cat_cols = cat_cols or list(CATEGORICAL_FEATURES)
++        self.mappings_: dict[str, dict[str, int]] = {}
++
++    def fit(self, df: pd.DataFrame) -> "SafeCategoricalEncoder":
++        for col in self.cat_cols:
++            uniques = sorted(df[col].astype(str).unique().tolist())
++            self.mappings_[col] = {val: idx for idx, val in enumerate(uniques)}
++        return self
++
++    def transform_numpy(self, df: pd.DataFrame) -> np.ndarray:
++        """Return float32 matrix of shape (N, 31) with ordinal-encoded categoricals at the end."""
++        num = df[NUMERIC_FEATURES].to_numpy(dtype=np.float32, copy=True)
++        cat_arrays = []
++        for col in self.cat_cols:
++            mp = self.mappings_[col]
++            encoded = df[col].astype(str).map(mp).fillna(-1).to_numpy(dtype=np.float32)
++            cat_arrays.append(encoded[:, None])
++        return np.hstack([num] + cat_arrays)
++
++    def transform_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
++        """Return DataFrame with numeric float32 cols and pandas category dtype for cat_cols."""
++        out = df[NUMERIC_FEATURES].astype(np.float32).copy()
++        for col in self.cat_cols:
++            cats = list(self.mappings_[col].keys())
++            out[col] = pd.Categorical(df[col].astype(str), categories=cats)
++        return out
++
++
++@dataclass
++class WaveEpisode:
++    wave_class_id: int
++    wave_name: str
++    k: int
++    seed: int
++    support_wave_df: pd.DataFrame
++    eval_full_df: pd.DataFrame
++    eval_72h_df: pd.DataFrame
++    cutoff_ts: pd.Timestamp
++
++
++def load_ledger(data_path: str) -> pd.DataFrame:
++    """Load synthetic banking ledger and enforce chronological sorting."""
++    df = pd.read_parquet(data_path)
++    df["timestamp"] = pd.to_datetime(df["timestamp"])
++    df = df.sort_values("timestamp", kind="mergesort").reset_index(drop=True)
++    missing = [c for c in ALL_FEATURES + ["label_class", "day_index", "sequence_id"] if c not in df.columns]
++    if missing:
++        raise ValueError(f"Ledger missing required columns: {missing}")
++    return df
++
++
++def split_chronological(
++    df: pd.DataFrame, cfg: dict[str, Any]
++) -> tuple[pd.DataFrame, pd.DataFrame, dict[int, pd.DataFrame]]:
++    """Split into Base Train (Days 1-75), Validation (Days 76-90), and Wave windows."""
++    sp = cfg["splits"]
++    base_end = int(sp["base_train_end_day"])
++    val_end = int(sp["val_end_day"])
++
++    base_train = df[(df["day_index"] <= base_end) & (df["label_class"].isin([0, 1, 2, 3]))].copy()
++    val_df = df[
++        (df["day_index"] > base_end)
++        & (df["day_index"] <= val_end)
++        & (df["label_class"].isin([0, 1, 2, 3]))
++    ].copy()
++
++    wave_dfs: dict[int, pd.DataFrame] = {}
++    for w in sp["waves"]:
++        cid = int(w["class_id"])
++        sday = int(w["start_day"])
++        eday = int(w["end_day"])
++        wave_dfs[cid] = df[(df["day_index"] >= sday) & (df["day_index"] <= eday)].copy()
++
++    return base_train, val_df, wave_dfs
++
++
++def build_prior_wave_pool(
++    df: pd.DataFrame,
++    current_wave_start_day: int,
++    prior_wave_ids: list[int],
++    cap_per_wave: int = 50,
++    seed: int = 11,
++) -> pd.DataFrame:
++    """Collect up to `cap_per_wave` confirmed examples from earlier waves strictly before current onset."""
++    if not prior_wave_ids:
++        return df.iloc[0:0].copy()
++    rng = np.random.default_rng(seed)
++    chunks: list[pd.DataFrame] = []
++    for pid in prior_wave_ids:
++        cand = df[(df["day_index"] < current_wave_start_day) & (df["label_class"] == pid)]
++        if len(cand) == 0:
++            continue
++        if len(cand) <= cap_per_wave:
++            chunks.append(cand)
++        else:
++            # Prefer recent confirmed examples from the prior wave
++            idx = rng.choice(len(cand), size=cap_per_wave, replace=False)
++            chunks.append(cand.iloc[np.sort(idx)])
++    return pd.concat(chunks, ignore_index=True) if chunks else df.iloc[0:0].copy()
++
++
++def sample_k_shot_wave(
++    wave_df: pd.DataFrame,
++    wave_class_id: int,
++    wave_name: str,
++    k: int,
++    seed: int,
++    horizon_hours: int = 72,
++) -> WaveEpisode:
++    """Leakage-free k-shot sampling with strict chronological cutoff and sequence disjointness."""
++    wave_df = wave_df.sort_values("timestamp", kind="mergesort").reset_index(drop=True)
++    wave_rows = wave_df[wave_df["label_class"] == wave_class_id]
++    if len(wave_rows) == 0:
++        raise ValueError(f"No rows found for wave class {wave_class_id} ({wave_name}).")
++
++    t_start = wave_rows["timestamp"].iloc[0]
++
++    if k == 0:
++        support_df = wave_df.iloc[0:0].copy()
++        eval_full = wave_df[wave_df["timestamp"] >= t_start].copy()
++        eval_72h = eval_full[
++            eval_full["timestamp"] < t_start + pd.Timedelta(hours=horizon_hours)
++        ].copy()
++        return WaveEpisode(
++            wave_class_id=wave_class_id,
++            wave_name=wave_name,
++            k=0,
++            seed=seed,
++            support_wave_df=support_df,
++            eval_full_df=eval_full,
++            eval_72h_df=eval_72h,
++            cutoff_ts=t_start,
++        )
++
++    # Earliest onboarding candidate pool: first M = max(40, 2*k) chronological wave rows
++    m_pool = min(len(wave_rows), max(40, 2 * k))
++    cand_pool = wave_rows.iloc[:m_pool].copy()
++    rng = np.random.default_rng(seed * 1009 + wave_class_id * 37 + k)
++
++    # Sample k rows grouping by sequence_id so no attack sequence is split across support & test
++    seq_ids = cand_pool["sequence_id"].astype(str).unique().tolist()
++    non_empty_seqs = [s for s in seq_ids if s != ""]
++    if len(non_empty_seqs) >= 2:
++        rng.shuffle(non_empty_seqs)
++        selected_indices: list[int] = []
++        used_seqs: set[str] = set()
++        for s_id in non_empty_seqs:
++            seq_idx = cand_pool.index[cand_pool["sequence_id"].astype(str) == s_id].tolist()
++            if len(selected_indices) + len(seq_idx) <= k:
++                selected_indices.extend(seq_idx)
++                used_seqs.add(s_id)
++            elif len(selected_indices) < k:
++                need = k - len(selected_indices)
++                selected_indices.extend(seq_idx[:need])
++                used_seqs.add(s_id)
++                break
++            if len(selected_indices) >= k:
++                break
++        if len(selected_indices) < k:
++            rem = [i for i in cand_pool.index.tolist() if i not in set(selected_indices)]
++            take = rng.choice(rem, size=min(len(rem), k - len(selected_indices)), replace=False)
++            selected_indices.extend(take.tolist())
++        support_df = wave_df.loc[sorted(selected_indices)].copy()
++    else:
++        chosen = rng.choice(cand_pool.index.to_numpy(), size=min(k, len(cand_pool)), replace=False)
++        support_df = wave_df.loc[np.sort(chosen)].copy()
++
++    t_cut = support_df["timestamp"].max()
++    support_seqs = set(support_df["sequence_id"].astype(str)) - {""}
++
++    # Hard leakage-free filter: strictly after t_cut AND sequence_id disjoint from support
++    eval_mask = wave_df["timestamp"] > t_cut
++    if support_seqs:
++        eval_mask &= ~wave_df["sequence_id"].astype(str).isin(support_seqs)
++    eval_full = wave_df[eval_mask].copy()
++    eval_72h = eval_full[
++        eval_full["timestamp"] <= t_cut + pd.Timedelta(hours=horizon_hours)
++    ].copy()
++
++    # Hard runtime leakage assertions
++    if len(eval_full) > 0:
++        assert eval_full["timestamp"].min() > t_cut, "Temporal leakage detected in eval_full!"
++        if support_seqs:
++            overlap = set(eval_full["sequence_id"].astype(str)) & support_seqs
++            assert len(overlap) == 0, f"Sequence leakage detected: {overlap}"
++
++    return WaveEpisode(
++        wave_class_id=wave_class_id,
++        wave_name=wave_name,
++        k=k,
++        seed=seed,
++        support_wave_df=support_df,
++        eval_full_df=eval_full,
++        eval_72h_df=eval_72h,
++        cutoff_ts=t_cut,
++    )
++
++
++def build_tabpfn_context(
++    base_train_df: pd.DataFrame,
++    prior_wave_df: pd.DataFrame,
++    support_wave_df: pd.DataFrame,
++    max_ctx: int = 8000,
++    known_cap_per_class: int = 400,
++    seed: int = 11,
++) -> tuple[pd.DataFrame, dict[int, float], dict[int, float]]:
++    """
++    Build stratified TabPFN context window with:
++    - 100% retention of k-shot emerging wave rows
++    - Up to `known_cap_per_class` most-recent rows per known attack class
++    - Time-weighted legitimate sampling (60% recent 30 days, 40% earlier) preserving benign edge-case ratio
++    Returns (context_df, pi_true, pi_ctx) for exact Bayes prior-odds recalibration.
++    """
++    rng = np.random.default_rng(seed * 733 + max_ctx)
++    full_hist = pd.concat([base_train_df, prior_wave_df], ignore_index=True)
++
++    # Estimate true banking class priors on full history
++    hist_counts = full_hist["label_class"].value_counts().to_dict()
++    total_hist = float(len(full_hist))
++    pi_true: dict[int, float] = {
++        int(c): float(cnt) / total_hist for c, cnt in hist_counts.items()
++    }
++
++    selected_parts: list[pd.DataFrame] = []
++
++    # 1. 100% of emerging wave support rows
++    if len(support_wave_df) > 0:
++        selected_parts.append(support_wave_df)
++        w_cid = int(support_wave_df["label_class"].iloc[0])
++        # Conservative small prior for newly onboarded emerging threat (~0.4%)
++        pi_true[w_cid] = 0.004
++        # Renormalize pi_true
++        s_pi = sum(pi_true.values())
++        pi_true = {c: v / s_pi for c, v in pi_true.items()}
++
++    # 2. Known attack classes (1, 2, 3 + prior onboarded waves)
++    known_attack_classes = sorted([c for c in full_hist["label_class"].unique() if c > 0])
++    for cid in known_attack_classes:
++        cls_df = full_hist[full_hist["label_class"] == cid].sort_values("timestamp")
++        if len(cls_df) > known_cap_per_class:
++            cls_df = cls_df.iloc[-known_cap_per_class:]
++        selected_parts.append(cls_df)
++
++    used_rows = sum(len(p) for p in selected_parts)
++    legit_budget = max(500, max_ctx - used_rows)
++
++    # 3. Time-weighted legitimate sampling (60% most recent 30 days, 40% earlier)
++    legit_df = full_hist[full_hist["label_class"] == 0]
++    if len(legit_df) <= legit_budget:
++        selected_parts.append(legit_df)
++    else:
++        max_day = int(legit_df["day_index"].max())
++        recent_mask = legit_df["day_index"] > (max_day - 30)
++        recent_legit = legit_df[recent_mask]
++        older_legit = legit_df[~recent_mask]
++
++        n_recent = min(len(recent_legit), int(round(0.60 * legit_budget)))
++        n_older = min(len(older_legit), legit_budget - n_recent)
++        if n_recent + n_older < legit_budget:
++            rem = legit_budget - (n_recent + n_older)
++            if len(recent_legit) > n_recent:
++                n_recent = min(len(recent_legit), n_recent + rem)
++            elif len(older_legit) > n_older:
++                n_older = min(len(older_legit), n_older + rem)
++
++        if n_recent > 0:
++            idx_r = rng.choice(len(recent_legit), size=n_recent, replace=False)
++            selected_parts.append(recent_legit.iloc[idx_r])
++        if n_older > 0:
++            idx_o = rng.choice(len(older_legit), size=n_older, replace=False)
++            selected_parts.append(older_legit.iloc[idx_o])
++
++    ctx_df = (
++        pd.concat(selected_parts, ignore_index=True)
++        .sort_values("timestamp", kind="mergesort")
++        .reset_index(drop=True)
++    )
++    ctx_counts = ctx_df["label_class"].value_counts().to_dict()
++    total_ctx = float(len(ctx_df))
++    pi_ctx: dict[int, float] = {
++        int(c): float(cnt) / total_ctx for c, cnt in ctx_counts.items()
++    }
++    return ctx_df, pi_true, pi_ctx
+diff --git a/src/latency.py b/src/latency.py
+new file mode 100644
+index 0000000..7b047d0
+--- /dev/null
++++ b/src/latency.py
+@@ -0,0 +1,74 @@
++"""Warmed-up GPU/CPU inference latency profiler (p50, p95, Tier-2 throughput)."""
++
++from __future__ import annotations
++
++import time
++from typing import Any
++
++import numpy as np
++import pandas as pd
++
++from src.data_splits import SafeCategoricalEncoder
++from src.models import BaseThreatModel, detect_cuda_available
++
++
++def _sync_cuda_if_needed(use_cuda: bool) -> None:
++    if use_cuda:
++        import torch
++
++        torch.cuda.synchronize()
++
++
++def profile_model_latency(
++    model: BaseThreatModel,
++    sample_df: pd.DataFrame,
++    encoder: SafeCategoricalEncoder,
++    active_classes: list[int],
++    tier1_forward_fraction: float = 0.15,
++    n_warmup: int = 2,
++    n_batches: int = 20,
++    seed: int = 11,
++) -> dict[str, Any]:
++    """Measure warmed-up inference latency (ms/1k txns, p50, p95, Tier-2 effective TPS)."""
++    use_cuda = detect_cuda_available()
++    batch_size = 1000 if use_cuda else 250
++    rng = np.random.default_rng(seed)
++
++    # Pre-sample batches so data slicing time is excluded from inference timing
++    batches = [
++        sample_df.iloc[rng.integers(0, len(sample_df), size=batch_size)].reset_index(drop=True)
++        for _ in range(n_warmup + n_batches)
++    ]
++
++    for i in range(n_warmup):
++        _sync_cuda_if_needed(use_cuda)
++        _ = model.predict_proba(batches[i], encoder, active_classes)
++        _sync_cuda_if_needed(use_cuda)
++
++    times_ms_per_1k: list[float] = []
++    for i in range(n_warmup, n_warmup + n_batches):
++        _sync_cuda_if_needed(use_cuda)
++        t0 = time.perf_counter()
++        _ = model.predict_proba(batches[i], encoder, active_classes)
++        _sync_cuda_if_needed(use_cuda)
++        elapsed_ms = (time.perf_counter() - t0) * 1000.0
++        times_ms_per_1k.append(elapsed_ms * (1000.0 / float(batch_size)))
++
++    arr = np.asarray(times_ms_per_1k, dtype=np.float64)
++    p50_1k = float(np.median(arr))
++    p95_1k = float(np.quantile(arr, 0.95))
++    ms_per_txn = p50_1k / 1000.0
++    raw_tps = 1000.0 / max(ms_per_txn, 1e-6)
++    tier2_effective_tps = raw_tps / max(float(tier1_forward_fraction), 1e-6)
++
++    return {
++        "model": model.name,
++        "hardware": "T4_GPU" if use_cuda else "CPU",
++        "batch_size": int(batch_size),
++        "n_batches": int(n_batches),
++        "median_ms_per_1k": round(p50_1k, 2),
++        "p95_ms_per_1k": round(p95_1k, 2),
++        "ms_per_txn": round(ms_per_txn, 4),
++        "raw_tps": round(raw_tps, 1),
++        "tier2_effective_tps": round(tier2_effective_tps, 1),
++    }
+diff --git a/src/metrics.py b/src/metrics.py
+new file mode 100644
+index 0000000..8fd0316
+--- /dev/null
++++ b/src/metrics.py
+@@ -0,0 +1,174 @@
++"""Binary interception, multi-class attribution, open-set discovery & statistical tests."""
++
++from __future__ import annotations
++
++from typing import Any
++
++import numpy as np
++import pandas as pd
++from scipy import stats
++
++
++def roc_auc_binary(y_true: np.ndarray, y_score: np.ndarray) -> float:
++    """Exact tie-aware ROC-AUC via Mann-Whitney U / average ranks."""
++    y_true = np.asarray(y_true, dtype=np.int8)
++    y_score = np.asarray(y_score, dtype=np.float64)
++    n_pos = int(np.sum(y_true == 1))
++    n_neg = int(len(y_true) - n_pos)
++    if n_pos == 0 or n_neg == 0:
++        return float("nan")
++    ranks = pd.Series(y_score).rank(method="average").to_numpy(dtype=np.float64)
++    sum_pos = float(np.sum(ranks[y_true == 1]))
++    return float((sum_pos - n_pos * (n_pos + 1) / 2.0) / (n_pos * n_neg))
++
++
++def pr_auc_binary(y_true: np.ndarray, y_score: np.ndarray) -> float:
++    """Exact Average Precision (PR-AUC) without sklearn dependency."""
++    y_true = np.asarray(y_true, dtype=np.int8)
++    y_score = np.asarray(y_score, dtype=np.float64)
++    n_pos = int(np.sum(y_true == 1))
++    if n_pos == 0:
++        return float("nan")
++    order = np.argsort(-y_score, kind="mergesort")
++    y_sorted = y_true[order]
++    tp = np.cumsum(y_sorted)
++    ranks = np.arange(1, len(y_sorted) + 1, dtype=np.float64)
++    prec = tp / ranks
++    return float(np.sum(prec[y_sorted == 1]) / n_pos)
++
++
++def f1_for_class(y_true: np.ndarray, y_pred: np.ndarray, cls: int) -> float:
++    tp = int(np.sum((y_true == cls) & (y_pred == cls)))
++    fp = int(np.sum((y_true != cls) & (y_pred == cls)))
++    fn = int(np.sum((y_true == cls) & (y_pred != cls)))
++    denom = 2 * tp + fp + fn
++    return float(2 * tp / denom) if denom > 0 else 0.0
++
++
++def macro_f1_over_classes(
++    y_true: np.ndarray, y_pred: np.ndarray, classes: list[int]
++) -> float:
++    present = [c for c in classes if np.any(y_true == c)]
++    if not present:
++        return float("nan")
++    return float(np.mean([f1_for_class(y_true, y_pred, c) for c in present]))
++
++
++def evaluate_episode(
++    y_true_full: np.ndarray,
++    amounts_full: np.ndarray,
++    s_attack_full: np.ndarray,
++    y_pred_05_full: np.ndarray,
++    y_pred_10_full: np.ndarray,
++    norm_ent_full: np.ndarray,
++    mask_72h: np.ndarray,
++    wave_class_id: int,
++    known_attack_classes: list[int],
++    k: int,
++    tau_05: float,
++    tau_10: float,
++) -> dict[str, Any]:
++    """Compute all binary, multi-class, 72h value, open-set & retention metrics."""
++    y_bin = (y_true_full > 0).astype(np.int8)
++    legit_mask = y_true_full == 0
++    wave_mask = y_true_full == wave_class_id
++    known_mask = np.isin(y_true_full, known_attack_classes)
++
++    flag_05 = s_attack_full >= tau_05
++    flag_10 = s_attack_full >= tau_10
++
++    # Binary metrics (overall + wave-specific)
++    rec_05_all = float(np.mean(flag_05[y_bin == 1])) if np.any(y_bin == 1) else float("nan")
++    rec_10_all = float(np.mean(flag_10[y_bin == 1])) if np.any(y_bin == 1) else float("nan")
++    rec_05_wave = float(np.mean(flag_05[wave_mask])) if np.any(wave_mask) else float("nan")
++    rec_10_wave = float(np.mean(flag_10[wave_mask])) if np.any(wave_mask) else float("nan")
++    fpr_05 = float(np.mean(flag_05[legit_mask])) if np.any(legit_mask) else float("nan")
++    fpr_10 = float(np.mean(flag_10[legit_mask])) if np.any(legit_mask) else float("nan")
++    pr_auc = pr_auc_binary(y_bin, s_attack_full)
++
++    # 72-hour simulated fraud value intercepted (specifically on emerging wave attacks)
++    w72_mask = mask_72h & wave_mask
++    tot_72h_bdt = float(np.sum(amounts_full[w72_mask])) if np.any(w72_mask) else 0.0
++    val_72h_05 = float(np.sum(amounts_full[w72_mask & flag_05])) if np.any(w72_mask) else 0.0
++    val_72h_10 = float(np.sum(amounts_full[w72_mask & flag_10])) if np.any(w72_mask) else 0.0
++    pct_72h_05 = (100.0 * val_72h_05 / tot_72h_bdt) if tot_72h_bdt > 0 else float("nan")
++    pct_72h_10 = (100.0 * val_72h_10 / tot_72h_bdt) if tot_72h_bdt > 0 else float("nan")
++
++    # Multi-class attribution (evaluated at 1.0% FPR operating point, attack classes only)
++    active_attacks = list(known_attack_classes) + ([wave_class_id] if k > 0 else [])
++    macro_f1_atk = macro_f1_over_classes(y_true_full, y_pred_10_full, active_attacks)
++    known_macro_f1 = macro_f1_over_classes(y_true_full, y_pred_10_full, known_attack_classes)
++
++    if k > 0 and np.any(wave_mask):
++        wave_recall_mc = float(np.mean(y_pred_10_full[wave_mask] == wave_class_id))
++    else:
++        wave_recall_mc = 0.0
++
++    # Open-set novelty discovery at k == 0
++    if k == 0 and np.any(wave_mask):
++        unknown_disc_rate = float(np.mean(y_pred_10_full[wave_mask] == -1))
++        # Entropy AUROC separating unseen wave (1) vs known attacks (0)
++        os_mask = wave_mask | known_mask
++        os_y = (y_true_full[os_mask] == wave_class_id).astype(np.int8)
++        os_ent_auroc = roc_auc_binary(os_y, norm_ent_full[os_mask])
++    else:
++        unknown_disc_rate = float("nan")
++        os_ent_auroc = float("nan")
++
++    return {
++        "recall_at_0.5_fpr": rec_05_all,
++        "recall_at_1.0_fpr": rec_10_all,
++        "wave_recall_at_0.5_fpr": rec_05_wave,
++        "wave_recall_at_1.0_fpr": rec_10_wave,
++        "actual_test_fpr_0.5": fpr_05,
++        "actual_test_fpr_1.0": fpr_10,
++        "pr_auc_binary": pr_auc,
++        "wave_72h_total_bdt": tot_72h_bdt,
++        "value_intercepted_72h_bdt_0.5": val_72h_05,
++        "value_intercepted_72h_pct_0.5": pct_72h_05,
++        "value_intercepted_72h_bdt_1.0": val_72h_10,
++        "value_intercepted_72h_pct_1.0": pct_72h_10,
++        "macro_f1_attacks": macro_f1_atk,
++        "known_macro_f1_attacks": known_macro_f1,
++        "wave_recall_multiclass": wave_recall_mc,
++        "unknown_discovery_rate": unknown_disc_rate,
++        "openset_entropy_auroc": os_ent_auroc,
++        "n_eval_rows": int(len(y_true_full)),
++        "n_wave_eval_rows": int(np.sum(wave_mask)),
++        "n_wave_72h_rows": int(np.sum(w72_mask)),
++    }
++
++
++def paired_significance(
++    a: np.ndarray, b: np.ndarray, n_boot: int = 1000, seed: int = 42
++) -> dict[str, float]:
++    """Paired bootstrap 95% CI and Wilcoxon signed-rank p-value for (a - b)."""
++    a = np.asarray(a, dtype=np.float64)
++    b = np.asarray(b, dtype=np.float64)
++    valid = ~(np.isnan(a) | np.isnan(b))
++    diff = a[valid] - b[valid]
++    if len(diff) == 0:
++        return {"mean_diff": float("nan"), "ci_low": float("nan"), "ci_high": float("nan"), "wilcoxon_p": float("nan")}
++
++    rng = np.random.default_rng(seed)
++    boot_means = np.empty(n_boot, dtype=np.float64)
++    for i in range(n_boot):
++        idx = rng.integers(0, len(diff), size=len(diff))
++        boot_means[i] = float(np.mean(diff[idx]))
++
++    ci_low, ci_high = np.quantile(boot_means, [0.025, 0.975])
++    if len(diff) >= 2 and np.any(diff != 0.0):
++        try:
++            _, p_val = stats.wilcoxon(diff, alternative="two-sided", zero_method="wilcox")
++            p_val = float(p_val)
++        except Exception:
++            p_val = float("nan")
++    else:
++        p_val = float("nan")
++
++    return {
++        "mean_diff": float(np.mean(diff)),
++        "ci_low": float(ci_low),
++        "ci_high": float(ci_high),
++        "wilcoxon_p": p_val,
++    }
+diff --git a/src/models.py b/src/models.py
+new file mode 100644
+index 0000000..d0f0822
+--- /dev/null
++++ b/src/models.py
+@@ -0,0 +1,477 @@
++"""Unified threat model wrappers: TabPFN-3.5, TabPFN-3.5-Fast, XGB, LGBM, CatBoost."""
++
++from __future__ import annotations
++
++import inspect
++from typing import Any
++
++import numpy as np
++import pandas as pd
++
++from src.data_splits import CAT_FEATURE_INDICES, CATEGORICAL_FEATURES, SafeCategoricalEncoder
++
++
++def compute_dampened_sample_weights(y: np.ndarray, power: float = 0.5) -> np.ndarray:
++    """Dampened inverse-frequency class weights w_c ~ n_c^(-power) normalized to mean 1."""
++    y = np.asarray(y, dtype=int)
++    classes, counts = np.unique(y, return_counts=True)
++    w_map = {int(c): float(cnt) ** (-power) for c, cnt in zip(classes, counts)}
++    w = np.array([w_map[int(v)] for v in y], dtype=np.float64)
++    w /= np.mean(w)
++    return w
++
++
++def align_proba_matrix(
++    raw_proba: np.ndarray,
++    fitted_classes: list[int],
++    active_classes: list[int],
++) -> np.ndarray:
++    """Align model probabilities to the exact column order of `active_classes`."""
++    raw_proba = np.asarray(raw_proba, dtype=np.float64)
++    if raw_proba.ndim == 1:
++        raw_proba = np.column_stack([1.0 - raw_proba, raw_proba])
++    out = np.full((len(raw_proba), len(active_classes)), 1e-12, dtype=np.float64)
++    pos = {int(c): idx for idx, c in enumerate(active_classes)}
++    for j, c in enumerate(fitted_classes):
++        if int(c) in pos and j < raw_proba.shape[1]:
++            out[:, pos[int(c)]] = np.clip(raw_proba[:, j], 1e-12, 1.0)
++    out /= np.sum(out, axis=1, keepdims=True)
++    return out
++
++
++def detect_cuda_available() -> bool:
++    try:
++        import torch
++
++        return bool(torch.cuda.is_available())
++    except Exception:
++        return False
++
++
++class BaseThreatModel:
++    """Common interface for TabPFN and GBDT baselines."""
++
++    name: str = "base"
++    uses_context_window: bool = False
++
++    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
++        self.seed = int(seed)
++        self.early_stopping = int(early_stopping)
++        self.fitted_classes_: list[int] = []
++        self.cls_to_idx_: dict[int, int] = {}
++
++    def _prepare_labels(self, y: np.ndarray) -> np.ndarray:
++        y = np.asarray(y, dtype=int)
++        self.fitted_classes_ = [int(c) for c in np.sort(np.unique(y))]
++        self.cls_to_idx_ = {c: i for i, c in enumerate(self.fitted_classes_)}
++        return np.array([self.cls_to_idx_[int(v)] for v in y], dtype=int)
++
++    def fit(
++        self,
++        train_df: pd.DataFrame,
++        y_train: np.ndarray,
++        encoder: SafeCategoricalEncoder,
++        val_df: pd.DataFrame | None = None,
++        y_val: np.ndarray | None = None,
++    ) -> "BaseThreatModel":
++        raise NotImplementedError
++
++    def predict_proba(
++        self,
++        test_df: pd.DataFrame,
++        encoder: SafeCategoricalEncoder,
++        active_classes: list[int],
++    ) -> np.ndarray:
++        raise NotImplementedError
++
++
++class TabPFNThreatModel(BaseThreatModel):
++    """Wrapper for TabPFN-3.5 and TabPFN-3.5-Fast with KV-cache and GPU auto-detect."""
++
++    uses_context_window = True
++
++    def __init__(
++        self,
++        variant: str = "v3.5",
++        seed: int = 11,
++        early_stopping: int = 40,
++    ) -> None:
++        super().__init__(seed=seed, early_stopping=early_stopping)
++        self.variant = variant
++        self.name = "TabPFN-3.5-Fast" if variant == "v3.5-fast" else "TabPFN-3.5"
++        self.device = "cuda" if detect_cuda_available() else "cpu"
++        self.model_: Any = None
++
++    def _build_estimator(self) -> Any:
++        from tabpfn import TabPFNClassifier
++
++        common_kwargs: dict[str, Any] = {
++            "device": self.device,
++            "random_state": self.seed,
++            "categorical_features_indices": CAT_FEATURE_INDICES,
++            "fit_mode": "fit_with_cache",
++            "memory_saving_mode": "auto",
++            "ignore_pretraining_limits": True,
++        }
++        sig = inspect.signature(TabPFNClassifier.__init__)
++        valid_kwargs = {k: v for k, v in common_kwargs.items() if k in sig.parameters}
++
++        if self.variant == "v3.5-fast":
++            try:
++                from tabpfn.constants import ModelVersion
++
++                if hasattr(TabPFNClassifier, "create_default_for_version") and hasattr(
++                    ModelVersion, "V3_5_FAST"
++                ):
++                    return TabPFNClassifier.create_default_for_version(
++                        ModelVersion.V3_5_FAST, **valid_kwargs
++                    )
++            except Exception:
++                pass
++            if "model_path" in sig.parameters:
++                valid_kwargs["model_path"] = "tabpfn-v3.5-fast-20260909.safetensors"
++            return TabPFNClassifier(**valid_kwargs)
++
++        return TabPFNClassifier(**valid_kwargs)
++
++    def fit(
++        self,
++        train_df: pd.DataFrame,
++        y_train: np.ndarray,
++        encoder: SafeCategoricalEncoder,
++        val_df: pd.DataFrame | None = None,
++        y_val: np.ndarray | None = None,
++    ) -> "TabPFNThreatModel":
++        y_enc = self._prepare_labels(y_train)
++        X_tr = encoder.transform_numpy(train_df)
++        self.model_ = self._build_estimator()
++        self.model_.fit(X_tr, y_enc)
++        return self
++
++    def predict_proba(
++        self,
++        test_df: pd.DataFrame,
++        encoder: SafeCategoricalEncoder,
++        active_classes: list[int],
++    ) -> np.ndarray:
++        X_te = encoder.transform_numpy(test_df)
++        # Chunk very large evaluation splits to keep T4 VRAM safely below 16GB
++        chunk_size = 4096 if self.device == "cuda" else 1024
++        if len(X_te) <= chunk_size:
++            raw = self.model_.predict_proba(X_te)
++        else:
++            parts = [
++                self.model_.predict_proba(X_te[i : i + chunk_size])
++                for i in range(0, len(X_te), chunk_size)
++            ]
++            raw = np.vstack(parts)
++        return align_proba_matrix(raw, self.fitted_classes_, active_classes)
++
++
++class XGBoostThreatModel(BaseThreatModel):
++    name = "XGBoost"
++    uses_context_window = False
++
++    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
++        super().__init__(seed=seed, early_stopping=early_stopping)
++        self.model_: Any = None
++
++    def fit(
++        self,
++        train_df: pd.DataFrame,
++        y_train: np.ndarray,
++        encoder: SafeCategoricalEncoder,
++        val_df: pd.DataFrame | None = None,
++        y_val: np.ndarray | None = None,
++    ) -> "XGBoostThreatModel":
++        from xgboost import XGBClassifier
++
++        y_enc = self._prepare_labels(y_train)
++        X_tr = encoder.transform_numpy(train_df)
++        sample_w = compute_dampened_sample_weights(y_enc, power=0.5)
++        n_cls = len(self.fitted_classes_)
++        device = "cuda" if detect_cuda_available() else "cpu"
++
++        params: dict[str, Any] = {
++            "n_estimators": 500,
++            "max_depth": 6,
++            "learning_rate": 0.05,
++            "subsample": 0.8,
++            "colsample_bytree": 0.8,
++            "objective": "multi:softprob",
++            "num_class": n_cls,
++            "eval_metric": "mlogloss",
++            "tree_method": "hist",
++            "device": device,
++            "random_state": self.seed,
++            "n_jobs": -1,
++        }
++        fit_kwargs: dict[str, Any] = {"sample_weight": sample_w, "verbose": False}
++        if val_df is not None and y_val is not None:
++            mask = np.isin(y_val, self.fitted_classes_)
++            if np.any(mask):
++                X_v = encoder.transform_numpy(val_df.iloc[np.flatnonzero(mask)])
++                y_v = np.array([self.cls_to_idx_[int(v)] for v in y_val[mask]], dtype=int)
++                params["early_stopping_rounds"] = self.early_stopping
++                fit_kwargs["eval_set"] = [(X_v, y_v)]
++
++        self.model_ = XGBClassifier(**params)
++        self.model_.fit(X_tr, y_enc, **fit_kwargs)
++        return self
++
++    def predict_proba(
++        self,
++        test_df: pd.DataFrame,
++        encoder: SafeCategoricalEncoder,
++        active_classes: list[int],
++    ) -> np.ndarray:
++        X_te = encoder.transform_numpy(test_df)
++        raw = self.model_.predict_proba(X_te)
++        return align_proba_matrix(raw, self.fitted_classes_, active_classes)
++
++
++class LightGBMThreatModel(BaseThreatModel):
++    name = "LightGBM"
++    uses_context_window = False
++
++    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
++        super().__init__(seed=seed, early_stopping=early_stopping)
++        self.model_: Any = None
++
++    def fit(
++        self,
++        train_df: pd.DataFrame,
++        y_train: np.ndarray,
++        encoder: SafeCategoricalEncoder,
++        val_df: pd.DataFrame | None = None,
++        y_val: np.ndarray | None = None,
++    ) -> "LightGBMThreatModel":
++        import lightgbm as lgb
++
++        y_enc = self._prepare_labels(y_train)
++        X_tr = encoder.transform_dataframe(train_df)
++        sample_w = compute_dampened_sample_weights(y_enc, power=0.5)
++        n_cls = len(self.fitted_classes_)
++
++        self.model_ = lgb.LGBMClassifier(
++            n_estimators=500,
++            max_depth=6,
++            learning_rate=0.05,
++            subsample=0.8,
++            subsample_freq=1,
++            colsample_bytree=0.8,
++            objective="multiclass",
++            num_class=n_cls,
++            random_state=self.seed,
++            n_jobs=-1,
++            verbose=-1,
++        )
++        fit_kwargs: dict[str, Any] = {
++            "sample_weight": sample_w,
++            "categorical_feature": CATEGORICAL_FEATURES,
++        }
++        if val_df is not None and y_val is not None:
++            mask = np.isin(y_val, self.fitted_classes_)
++            if np.any(mask):
++                X_v = encoder.transform_dataframe(val_df.iloc[np.flatnonzero(mask)])
++                y_v = np.array([self.cls_to_idx_[int(v)] for v in y_val[mask]], dtype=int)
++                fit_kwargs["eval_set"] = [(X_v, y_v)]
++                fit_kwargs["callbacks"] = [lgb.early_stopping(self.early_stopping, verbose=False)]
++
++        self.model_.fit(X_tr, y_enc, **fit_kwargs)
++        return self
++
++    def predict_proba(
++        self,
++        test_df: pd.DataFrame,
++        encoder: SafeCategoricalEncoder,
++        active_classes: list[int],
++    ) -> np.ndarray:
++        X_te = encoder.transform_dataframe(test_df)
++        raw = self.model_.predict_proba(X_te)
++        return align_proba_matrix(raw, self.fitted_classes_, active_classes)
++
++
++class CatBoostThreatModel(BaseThreatModel):
++    name = "CatBoost"
++    uses_context_window = False
++
++    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
++        super().__init__(seed=seed, early_stopping=early_stopping)
++        self.model_: Any = None
++
++    def fit(
++        self,
++        train_df: pd.DataFrame,
++        y_train: np.ndarray,
++        encoder: SafeCategoricalEncoder,
++        val_df: pd.DataFrame | None = None,
++        y_val: np.ndarray | None = None,
++    ) -> "CatBoostThreatModel":
++        from catboost import CatBoostClassifier, Pool
++
++        y_enc = self._prepare_labels(y_train)
++        X_tr = train_df[encoder.transform_dataframe(train_df).columns].copy()
++        for col in CATEGORICAL_FEATURES:
++            X_tr[col] = X_tr[col].astype(str)
++        sample_w = compute_dampened_sample_weights(y_enc, power=0.5)
++        train_pool = Pool(X_tr, y_enc, cat_features=CATEGORICAL_FEATURES, weight=sample_w)
++
++        eval_pool = None
++        if val_df is not None and y_val is not None:
++            mask = np.isin(y_val, self.fitted_classes_)
++            if np.any(mask):
++                X_v = val_df.iloc[np.flatnonzero(mask)][X_tr.columns].copy()
++                for col in CATEGORICAL_FEATURES:
++                    X_v[col] = X_v[col].astype(str)
++                y_v = np.array([self.cls_to_idx_[int(v)] for v in y_val[mask]], dtype=int)
++                eval_pool = Pool(X_v, y_v, cat_features=CATEGORICAL_FEATURES)
++
++        # CPU CatBoost is fast and avoids T4 GPU MultiClass edge cases with tiny k=5 classes
++        self.model_ = CatBoostClassifier(
++            iterations=500,
++            depth=6,
++            learning_rate=0.05,
++            loss_function="MultiClass",
++            random_seed=self.seed,
++            task_type="CPU",
++            thread_count=-1,
++            verbose=False,
++        )
++        if eval_pool is not None:
++            self.model_.fit(train_pool, eval_set=eval_pool, early_stopping_rounds=self.early_stopping)
++        else:
++            self.model_.fit(train_pool)
++        return self
++
++    def predict_proba(
++        self,
++        test_df: pd.DataFrame,
++        encoder: SafeCategoricalEncoder,
++        active_classes: list[int],
++    ) -> np.ndarray:
++        cols = encoder.transform_dataframe(test_df.iloc[:1]).columns
++        X_te = test_df[cols].copy()
++        for col in CATEGORICAL_FEATURES:
++            X_te[col] = X_te[col].astype(str)
++        raw = self.model_.predict_proba(X_te)
++        return align_proba_matrix(raw, self.fitted_classes_, active_classes)
++
++
++class MockCentroidThreatModel(BaseThreatModel):
++    """Lightweight pure-NumPy Mahalanobis-like classifier strictly for --mock-models local CI tests."""
++
++    def __init__(self, name: str, uses_ctx: bool = False, seed: int = 11) -> None:
++        super().__init__(seed=seed)
++        self.name = name
++        self.uses_context_window = uses_ctx
++        self.mu_: np.ndarray | None = None
++        self.std_: np.ndarray | None = None
++        self.centroids_: np.ndarray | None = None
++
++    def fit(
++        self,
++        train_df: pd.DataFrame,
++        y_train: np.ndarray,
++        encoder: SafeCategoricalEncoder,
++        val_df: pd.DataFrame | None = None,
++        y_val: np.ndarray | None = None,
++    ) -> "MockCentroidThreatModel":
++        y_enc = self._prepare_labels(y_train)
++        X = encoder.transform_numpy(train_df).astype(np.float64)
++        self.mu_ = np.mean(X, axis=0)
++        self.std_ = np.std(X, axis=0) + 1e-6
++        Xs = (X - self.mu_) / self.std_
++        n_cls = len(self.fitted_classes_)
++        self.centroids_ = np.vstack(
++            [np.mean(Xs[y_enc == c], axis=0) for c in range(n_cls)]
++        )
++        return self
++
++    def predict_proba(
++        self,
++        test_df: pd.DataFrame,
++        encoder: SafeCategoricalEncoder,
++        active_classes: list[int],
++    ) -> np.ndarray:
++        X = encoder.transform_numpy(test_df).astype(np.float64)
++        Xs = (X - self.mu_) / self.std_
++        dists = np.linalg.norm(Xs[:, None, :] - self.centroids_[None, :, :], axis=2)
++        logits = -0.35 * dists
++        logits -= np.max(logits, axis=1, keepdims=True)
++        exps = np.exp(logits)
++        raw = exps / np.sum(exps, axis=1, keepdims=True)
++        return align_proba_matrix(raw, self.fitted_classes_, active_classes)
++
++
++class Tier1PreFilter:
++    """Lightweight depth-4 LightGBM binary anomaly/risk scorer forwarding top-q% to Tier-2."""
++
++    def __init__(self, seed: int = 11, mock: bool = False) -> None:
++        self.seed = int(seed)
++        self.mock = bool(mock)
++        self.model_: Any = None
++        self.mu_: np.ndarray | None = None
++        self.std_: np.ndarray | None = None
++        self.w_diff_: np.ndarray | None = None
++
++    def fit(self, base_train_df: pd.DataFrame, encoder: SafeCategoricalEncoder) -> "Tier1PreFilter":
++        y_bin = (base_train_df["label_class"].to_numpy(dtype=int) > 0).astype(int)
++        if self.mock:
++            X = encoder.transform_numpy(base_train_df).astype(np.float64)
++            self.mu_ = np.mean(X, axis=0)
++            self.std_ = np.std(X, axis=0) + 1e-6
++            Xs = (X - self.mu_) / self.std_
++            self.w_diff_ = np.mean(Xs[y_bin == 1], axis=0) - np.mean(Xs[y_bin == 0], axis=0)
++            return self
++
++        import lightgbm as lgb
++
++        X_tr = encoder.transform_dataframe(base_train_df)
++        self.model_ = lgb.LGBMClassifier(
++            n_estimators=150,
++            max_depth=4,
++            learning_rate=0.06,
++            subsample=0.8,
++            colsample_bytree=0.8,
++            class_weight="balanced",
++            random_state=self.seed,
++            n_jobs=-1,
++            verbose=-1,
++        )
++        self.model_.fit(X_tr, y_bin, categorical_feature=CATEGORICAL_FEATURES)
++        return self
++
++    def score(self, df: pd.DataFrame, encoder: SafeCategoricalEncoder) -> np.ndarray:
++        if self.mock:
++            X = encoder.transform_numpy(df).astype(np.float64)
++            Xs = (X - self.mu_) / self.std_
++            z = Xs @ self.w_diff_
++            return 1.0 / (1.0 + np.exp(-np.clip(z, -20.0, 20.0)))
++        X_te = encoder.transform_dataframe(df)
++        return np.asarray(self.model_.predict_proba(X_te)[:, 1], dtype=np.float64)
++
++
++def create_model(
++    model_name: str,
++    seed: int = 11,
++    early_stopping: int = 40,
++    mock: bool = False,
++) -> BaseThreatModel:
++    if mock:
++        return MockCentroidThreatModel(
++            name=model_name,
++            uses_ctx=model_name.startswith("TabPFN"),
++            seed=seed,
++        )
++    if model_name == "TabPFN-3.5":
++        return TabPFNThreatModel(variant="v3.5", seed=seed, early_stopping=early_stopping)
++    if model_name == "TabPFN-3.5-Fast":
++        return TabPFNThreatModel(variant="v3.5-fast", seed=seed, early_stopping=early_stopping)
++    if model_name == "XGBoost":
++        return XGBoostThreatModel(seed=seed, early_stopping=early_stopping)
++    if model_name == "LightGBM":
++        return LightGBMThreatModel(seed=seed, early_stopping=early_stopping)
++    if model_name == "CatBoost":
++        return CatBoostThreatModel(seed=seed, early_stopping=early_stopping)
++    raise ValueError(f"Unknown model name: {model_name}")
+diff --git a/src/open_set.py b/src/open_set.py
+new file mode 100644
+index 0000000..2d6ba19
+--- /dev/null
++++ b/src/open_set.py
+@@ -0,0 +1,129 @@
++"""Fixed-FPR calibration, Bayes prior-odds recalibration, and open-set Unknown gate."""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++
++import numpy as np
++
++
++@dataclass
++class OpenSetCalibration:
++    tau_05: float
++    tau_10: float
++    gamma_conf: float
++    eta_entropy: float
++    active_classes: list[int]
++
++
++def recalibrate_prior_odds(
++    proba: np.ndarray,
++    active_classes: list[int],
++    pi_true: dict[int, float],
++    pi_ctx: dict[int, float],
++) -> np.ndarray:
++    """Exact Bayes prior-odds adjustment for class-subsampled context windows."""
++    proba = np.clip(np.asarray(proba, dtype=np.float64), 1e-12, 1.0)
++    ratios = np.array(
++        [
++            float(pi_true.get(c, 1e-4)) / max(float(pi_ctx.get(c, 1e-4)), 1e-9)
++            for c in active_classes
++        ],
++        dtype=np.float64,
++    )
++    adj = proba * ratios[None, :]
++    adj /= np.sum(adj, axis=1, keepdims=True)
++    return adj
++
++
++def compute_attack_score(proba: np.ndarray, active_classes: list[int]) -> np.ndarray:
++    """Binary attack score s_attack = 1 - p(legitimate)."""
++    legit_idx = active_classes.index(0)
++    return 1.0 - np.clip(proba[:, legit_idx], 0.0, 1.0)
++
++
++def compute_conditional_uncertainty(
++    proba: np.ndarray, active_classes: list[int]
++) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[int]]:
++    """
++    Compute conditional probabilities over active attack classes c >= 1:
++    Returns (cond_proba, peak_conf, norm_entropy, attack_classes).
++    """
++    atk_indices = [i for i, c in enumerate(active_classes) if c > 0]
++    atk_classes = [active_classes[i] for i in atk_indices]
++    p_atk = np.clip(proba[:, atk_indices], 0.0, 1.0)
++    denom = np.sum(p_atk, axis=1, keepdims=True) + 1e-12
++    cond = p_atk / denom
++    peak_conf = np.max(cond, axis=1)
++    n_atk = len(atk_classes)
++    if n_atk <= 1:
++        norm_entropy = np.zeros(len(proba), dtype=np.float64)
++    else:
++        ent = -np.sum(cond * np.log(np.clip(cond, 1e-12, 1.0)), axis=1)
++        norm_entropy = ent / np.log(float(n_atk))
++    return cond, peak_conf, norm_entropy, atk_classes
++
++
++def calibrate_open_set(
++    val_proba: np.ndarray,
++    y_val: np.ndarray,
++    active_classes: list[int],
++    q_conf: float = 0.10,
++    q_entropy: float = 0.90,
++) -> OpenSetCalibration:
++    """Calibrate fixed-FPR thresholds on y_val==0 and open-set gates on y_val>0."""
++    y_val = np.asarray(y_val, dtype=int)
++    s_val = compute_attack_score(val_proba, active_classes)
++    legit_scores = s_val[y_val == 0]
++    if len(legit_scores) == 0:
++        tau_05, tau_10 = 0.5, 0.5
++    else:
++        tau_05 = float(np.quantile(legit_scores, 0.995))
++        tau_10 = float(np.quantile(legit_scores, 0.990))
++
++    _, peak_conf, norm_ent, _ = compute_conditional_uncertainty(val_proba, active_classes)
++    atk_mask = y_val > 0
++    if np.any(atk_mask):
++        gamma = float(np.quantile(peak_conf[atk_mask], q_conf))
++        eta = float(np.quantile(norm_ent[atk_mask], q_entropy))
++    else:
++        gamma, eta = 0.45, 0.75
++
++    return OpenSetCalibration(
++        tau_05=tau_05,
++        tau_10=tau_10,
++        gamma_conf=gamma,
++        eta_entropy=eta,
++        active_classes=list(active_classes),
++    )
++
++
++def route_open_set(
++    proba: np.ndarray,
++    calib: OpenSetCalibration,
++    fpr_level: str = "1.0",
++) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
++    """
++    Unified routing rule:
++    - s_attack < tau -> 0 (legitimate)
++    - else if peak_conf < gamma or norm_entropy > eta -> -1 (unknown_emerging)
++    - else -> argmax_{c >= 1} cond_proba
++    Returns (y_pred, s_attack, norm_entropy).
++    """
++    tau = calib.tau_05 if fpr_level == "0.5" else calib.tau_10
++    s_attack = compute_attack_score(proba, calib.active_classes)
++    cond, peak_conf, norm_ent, atk_classes = compute_conditional_uncertainty(
++        proba, calib.active_classes
++    )
++
++    y_pred = np.zeros(len(proba), dtype=int)
++    flagged = s_attack >= tau
++    if np.any(flagged):
++        is_unknown = flagged & ((peak_conf < calib.gamma_conf) | (norm_ent > calib.eta_entropy))
++        is_known = flagged & (~is_unknown)
++        y_pred[is_unknown] = -1
++        if np.any(is_known):
++            best_idx = np.argmax(cond[is_known], axis=1)
++            atk_arr = np.asarray(atk_classes, dtype=int)
++            y_pred[is_known] = atk_arr[best_idx]
++    return y_pred, s_attack, norm_ent
+diff --git a/src/run_benchmark.py b/src/run_benchmark.py
+new file mode 100644
+index 0000000..3cafec9
+--- /dev/null
++++ b/src/run_benchmark.py
+@@ -0,0 +1,366 @@
++"""Main CLI orchestrator: 5-seed x 3-wave x 4-shot open-set & few-shot benchmark."""
++
++from __future__ import annotations
++
++import argparse
++import json
++import time
++from pathlib import Path
++from typing import Any
++
++import numpy as np
++import pandas as pd
++import yaml
++
++from src.data_splits import (
++    SafeCategoricalEncoder,
++    build_prior_wave_pool,
++    build_tabpfn_context,
++    load_ledger,
++    sample_k_shot_wave,
++    split_chronological,
++)
++from src.latency import profile_model_latency
++from src.metrics import evaluate_episode
++from src.models import Tier1PreFilter, create_model, detect_cuda_available
++from src.open_set import calibrate_open_set, recalibrate_prior_odds, route_open_set
++
++PRIMARY_MODELS = ["TabPFN-3.5", "TabPFN-3.5-Fast", "XGBoost", "LightGBM", "CatBoost"]
++GBDT_MODELS = ["XGBoost", "LightGBM", "CatBoost"]
++
++
++def resolve_data_path(cli_path: str | None) -> Path:
++    if cli_path:
++        p = Path(cli_path)
++        if p.exists():
++            return p
++    kaggle_p = Path(
++        "/kaggle/input/digital-banking-fewshot-synthetic-ledger/digital_banking_ledger.parquet"
++    )
++    if kaggle_p.exists():
++        return kaggle_p
++    local_p = Path("data/output/digital_banking_ledger.parquet")
++    if local_p.exists():
++        return local_p
++    raise FileNotFoundError(
++        f"Could not locate digital_banking_ledger.parquet (checked CLI={cli_path}, Kaggle, local)."
++    )
++
++
++def run_benchmark(
++    config_path: Path,
++    data_path: Path,
++    output_dir: Path,
++    fast_smoke: bool = False,
++    mock_models: bool = False,
++) -> None:
++    t_start = time.perf_counter()
++    with config_path.open("r", encoding="utf-8") as f:
++        cfg: dict[str, Any] = yaml.safe_load(f)
++
++    metrics_dir = output_dir / "metrics"
++    preds_dir = output_dir / "predictions"
++    metrics_dir.mkdir(parents=True, exist_ok=True)
++    preds_dir.mkdir(parents=True, exist_ok=True)
++
++    print(f"[1/5] Loading ledger from {data_path} ...")
++    df = load_ledger(str(data_path))
++    base_train, val_df, wave_dfs = split_chronological(df, cfg)
++    encoder = SafeCategoricalEncoder().fit(base_train)
++
++    seeds = cfg["project"]["smoke_seeds"] if fast_smoke else cfg["project"]["seeds"]
++    k_values = [0, 5, 20] if fast_smoke else list(cfg["few_shot"]["k_values"])
++    waves_cfg = list(cfg["splits"]["waves"])
++    horizon_h = int(cfg["few_shot"]["eval_horizon_hours"])
++    prior_cap = int(cfg["few_shot"]["prior_wave_retention_cap"])
++    max_ctx = int(
++        cfg["models"]["tabpfn_smoke_ctx"] if fast_smoke else cfg["models"]["tabpfn_max_ctx"]
++    )
++    early_stop = int(cfg["models"]["gbdt_early_stopping"])
++    run_ctx_ablation = bool(cfg["models"].get("run_context_matched_gbdt_ablation", True)) and (
++        not fast_smoke
++    )
++    q_conf = float(cfg["calibration"]["openset_known_quantile_conf"])
++    q_ent = float(cfg["calibration"]["openset_known_quantile_entropy"])
++    tier1_frac = float(cfg["calibration"]["tier1_forward_fraction"])
++
++    # Fit Tier-1 pre-filter strictly on Base Train (Days 1-75) and calibrate top-q% threshold on Val
++    print("[2/5] Fitting Tier-1 LightGBM pre-filter on Base Train ...")
++    tier1 = Tier1PreFilter(seed=seeds[0], mock=mock_models).fit(base_train, encoder)
++    tier1_val_scores = tier1.score(val_df, encoder)
++    tier1_thresh = float(np.quantile(tier1_val_scores, 1.0 - tier1_frac))
++
++    y_val = val_df["label_class"].to_numpy(dtype=int)
++
++    all_rows: list[dict[str, Any]] = []
++    tier2_rows: list[dict[str, Any]] = []
++    latency_rows: list[dict[str, Any]] = []
++
++    # Artifacts for Fig 3 (k=0 vs k=20 confusion) and Fig 4 (k=0 entropy KDE)
++    conf_dump: dict[str, np.ndarray] = {}
++    ent_dump: dict[str, np.ndarray] = {}
++
++    print(
++        f"[3/5] Running benchmark (seeds={seeds}, waves={len(waves_cfg)}, "
++        f"k_values={k_values}, cuda={detect_cuda_available()}, mock={mock_models}) ..."
++    )
++
++    for w_idx, w_cfg in enumerate(waves_cfg):
++        w_cid = int(w_cfg["class_id"])
++        w_name = str(w_cfg["name"])
++        w_sday = int(w_cfg["start_day"])
++        prior_wave_ids = [int(waves_cfg[j]["class_id"]) for j in range(w_idx)]
++        known_attack_classes = [1, 2, 3] + prior_wave_ids
++
++        for seed in seeds:
++            prior_wave_df = build_prior_wave_pool(
++                df,
++                current_wave_start_day=w_sday,
++                prior_wave_ids=prior_wave_ids,
++                cap_per_wave=prior_cap,
++                seed=seed,
++            )
++
++            # Track k=0 known_macro_f1 per (model, regime) to compute known_retention_delta_f1
++            baseline_known_f1: dict[tuple[str, str], float] = {}
++
++            for k in k_values:
++                ep = sample_k_shot_wave(
++                    wave_df=wave_dfs[w_cid],
++                    wave_class_id=w_cid,
++                    wave_name=w_name,
++                    k=k,
++                    seed=seed,
++                    horizon_hours=horizon_h,
++                )
++                active_classes = [0] + known_attack_classes + ([w_cid] if k > 0 else [])
++
++                # Build TabPFN context window & full-history GBDT training table
++                ctx_df, pi_true, pi_ctx = build_tabpfn_context(
++                    base_train_df=base_train,
++                    prior_wave_df=prior_wave_df,
++                    support_wave_df=ep.support_wave_df,
++                    max_ctx=max_ctx,
++                    seed=seed,
++                )
++                full_train_df = pd.concat(
++                    [base_train, prior_wave_df, ep.support_wave_df], ignore_index=True
++                )
++
++                y_eval_full = ep.eval_full_df["label_class"].to_numpy(dtype=int)
++                amt_full = ep.eval_full_df["amount_bdt"].to_numpy(dtype=np.float64)
++                mask_72h = ep.eval_full_df["timestamp"] <= (
++                    ep.cutoff_ts + pd.Timedelta(hours=horizon_h)
++                )
++                mask_72h_arr = mask_72h.to_numpy(dtype=bool)
++
++                # Tier-1 pre-filter mask on eval_full_df
++                t1_scores_eval = tier1.score(ep.eval_full_df, encoder)
++                t1_pass_mask = t1_scores_eval >= tier1_thresh
++
++                # Build list of (model_name, regime) pairs to evaluate
++                eval_jobs: list[tuple[str, str]] = [
++                    (m, "context_8k" if m.startswith("TabPFN") else "full_history")
++                    for m in PRIMARY_MODELS
++                ]
++                if run_ctx_ablation:
++                    eval_jobs.extend([(m, "context_matched") for m in GBDT_MODELS])
++
++                for model_name, regime in eval_jobs:
++                    use_ctx = regime in ("context_8k", "context_matched")
++                    tr_df = ctx_df if use_ctx else full_train_df
++                    y_tr = tr_df["label_class"].to_numpy(dtype=int)
++
++                    model = create_model(
++                        model_name=model_name,
++                        seed=seed,
++                        early_stopping=early_stop,
++                        mock=mock_models,
++                    )
++                    t_fit0 = time.perf_counter()
++                    model.fit(tr_df, y_tr, encoder, val_df=val_df, y_val=y_val)
++                    fit_sec = time.perf_counter() - t_fit0
++
++                    val_proba = model.predict_proba(val_df, encoder, active_classes)
++                    eval_proba = model.predict_proba(ep.eval_full_df, encoder, active_classes)
++
++                    if use_ctx:
++                        val_proba = recalibrate_prior_odds(
++                            val_proba, active_classes, pi_true, pi_ctx
++                        )
++                        eval_proba = recalibrate_prior_odds(
++                            eval_proba, active_classes, pi_true, pi_ctx
++                        )
++
++                    calib = calibrate_open_set(
++                        val_proba,
++                        y_val,
++                        active_classes,
++                        q_conf=q_conf,
++                        q_entropy=q_ent,
++                    )
++                    y_pred_05, s_atk, norm_ent = route_open_set(eval_proba, calib, fpr_level="0.5")
++                    y_pred_10, _, _ = route_open_set(eval_proba, calib, fpr_level="1.0")
++
++                    res = evaluate_episode(
++                        y_true_full=y_eval_full,
++                        amounts_full=amt_full,
++                        s_attack_full=s_atk,
++                        y_pred_05_full=y_pred_05,
++                        y_pred_10_full=y_pred_10,
++                        norm_ent_full=norm_ent,
++                        mask_72h=mask_72h_arr,
++                        wave_class_id=w_cid,
++                        known_attack_classes=known_attack_classes,
++                        k=k,
++                        tau_05=calib.tau_05,
++                        tau_10=calib.tau_10,
++                    )
++
++                    if k == 0:
++                        baseline_known_f1[(model_name, regime)] = res["known_macro_f1_attacks"]
++                        delta_f1 = 0.0
++                    else:
++                        base_f1 = baseline_known_f1.get((model_name, regime), float("nan"))
++                        delta_f1 = (
++                            res["known_macro_f1_attacks"] - base_f1
++                            if not np.isnan(base_f1)
++                            else float("nan")
++                        )
++
++                    row = {
++                        "seed": int(seed),
++                        "wave_class_id": w_cid,
++                        "wave_name": w_name,
++                        "k": int(k),
++                        "model": model_name,
++                        "regime": regime,
++                        "fit_seconds": round(fit_sec, 3),
++                        "tau_05": calib.tau_05,
++                        "tau_10": calib.tau_10,
++                        "gamma_conf": calib.gamma_conf,
++                        "eta_entropy": calib.eta_entropy,
++                        "known_retention_delta_f1": delta_f1,
++                        **res,
++                    }
++                    all_rows.append(row)
++
++                    # Two-stage Tier-1 -> Tier-2 simulation (primary regime only, k=10 or max k)
++                    if regime in ("context_8k", "full_history") and k in (10, 20):
++                        s_atk_t2 = np.where(t1_pass_mask, s_atk, 0.0)
++                        y_pred_10_t2 = np.where(t1_pass_mask, y_pred_10, 0)
++                        flag_t2 = s_atk_t2 >= calib.tau_10
++                        flag_full = s_atk >= calib.tau_10
++                        atk_mask = y_eval_full > 0
++                        rec_full = float(np.mean(flag_full[atk_mask])) if np.any(atk_mask) else 0.0
++                        rec_t2 = float(np.mean(flag_t2[atk_mask])) if np.any(atk_mask) else 0.0
++                        tier2_rows.append({
++                            "seed": int(seed),
++                            "wave_name": w_name,
++                            "k": int(k),
++                            "model": model_name,
++                            "tier1_pass_rate": float(np.mean(t1_pass_mask)),
++                            "full_stream_recall_1.0_fpr": rec_full,
++                            "tier2_recall_1.0_fpr": rec_t2,
++                            "recall_retention_ratio": (rec_t2 / rec_full) if rec_full > 0 else 1.0,
++                            "tier2_macro_f1_attacks": float(
++                                evaluate_episode(
++                                    y_eval_full,
++                                    amt_full,
++                                    s_atk_t2,
++                                    np.where(t1_pass_mask, y_pred_05, 0),
++                                    y_pred_10_t2,
++                                    norm_ent,
++                                    mask_72h_arr,
++                                    w_cid,
++                                    known_attack_classes,
++                                    k,
++                                    calib.tau_05,
++                                    calib.tau_10,
++                                )["macro_f1_attacks"]
++                            ),
++                        })
++
++                    # Save Wave 1 seed[0] TabPFN-3.5 predictions for Fig 3 & Fig 4
++                    if w_idx == 0 and seed == seeds[0] and model_name == "TabPFN-3.5":
++                        if k == 0:
++                            conf_dump["y_true_k0"] = y_eval_full
++                            conf_dump["y_pred_k0"] = y_pred_10
++                            ent_dump["y_true_k0"] = y_eval_full
++                            ent_dump["norm_ent_k0"] = norm_ent
++                            ent_dump["eta_entropy"] = np.array([calib.eta_entropy])
++                            ent_dump["wave_class_id"] = np.array([w_cid])
++                        elif k == max(k_values):
++                            conf_dump["y_true_k20"] = y_eval_full
++                            conf_dump["y_pred_k20"] = y_pred_10
++                            conf_dump["wave_class_id"] = np.array([w_cid])
++
++                    # Profile inference latency once per primary model (Wave 1, first seed, k=20)
++                    if (
++                        w_idx == 0
++                        and seed == seeds[0]
++                        and k == max(k_values)
++                        and regime in ("context_8k", "full_history")
++                    ):
++                        lat = profile_model_latency(
++                            model=model,
++                            sample_df=ep.eval_full_df,
++                            encoder=encoder,
++                            active_classes=active_classes,
++                            tier1_forward_fraction=tier1_frac,
++                            n_warmup=1 if fast_smoke else 2,
++                            n_batches=5 if fast_smoke else 20,
++                            seed=seed,
++                        )
++                        latency_rows.append(lat)
++
++        print(f"    Completed {w_name} ({len(all_rows)} runs logged so far)")
++
++    print("[4/5] Exporting metrics, latency, Tier-2 simulation & plot caches ...")
++    pd.DataFrame(all_rows).to_csv(metrics_dir / "benchmark_runs.csv", index=False)
++    pd.DataFrame(latency_rows).to_csv(metrics_dir / "latency_results.csv", index=False)
++    pd.DataFrame(tier2_rows).to_csv(metrics_dir / "tier2_simulation.csv", index=False)
++
++    if conf_dump:
++        np.savez_compressed(preds_dir / "confusion_k0_vs_k20.npz", **conf_dump)
++    if ent_dump:
++        np.savez_compressed(preds_dir / "openset_entropy_k0.npz", **ent_dump)
++
++    elapsed = time.perf_counter() - t_start
++    summary = {
++        "project": cfg["project"]["name"],
++        "fast_smoke": fast_smoke,
++        "mock_models": mock_models,
++        "cuda_available": detect_cuda_available(),
++        "total_runs": len(all_rows),
++        "elapsed_seconds": round(elapsed, 2),
++        "data_path": str(data_path),
++    }
++    (metrics_dir / "run_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
++    print(f"[5/5] Benchmark finished ({len(all_rows)} runs) in {elapsed:.1f}s -> {output_dir}")
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description="Run open-set few-shot banking fraud benchmark.")
++    parser.add_argument("--config", type=Path, default=Path("configs/experiment.yaml"))
++    parser.add_argument("--data-path", type=str, default=None)
++    parser.add_argument("--output-dir", type=Path, default=Path("results"))
++    parser.add_argument("--fast-smoke", action="store_true")
++    parser.add_argument(
++        "--mock-models",
++        action="store_true",
++        help="Use pure-NumPy centroid models for fast local CI testing without GPU/TabPFN.",
++    )
++    args = parser.parse_args()
++    data_path = resolve_data_path(args.data_path)
++    run_benchmark(
++        config_path=args.config,
++        data_path=data_path,
++        output_dir=args.output_dir,
++        fast_smoke=args.fast_smoke,
++        mock_models=args.mock_models,
++    )
++
++
++if __name__ == "__main__":
++    main()
