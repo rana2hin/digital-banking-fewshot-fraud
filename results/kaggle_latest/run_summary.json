@@ -7,6 +7,6 @@
   "gpu_count": 2,
   "parallel_workers": 2,
   "total_runs": 45,
-  "elapsed_seconds": 162.2,
+  "elapsed_seconds": 168.02,
   "data_path": "/kaggle/input/digital-banking-fewshot-synthetic-ledger/digital_banking_ledger.parquet"
 }
