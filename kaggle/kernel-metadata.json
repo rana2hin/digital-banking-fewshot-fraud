@@ -1,6 +1,6 @@
 {
-  "id": "rana2hin/banking-fewshot-tabpfn-benchmark",
-  "title": "Banking Few-Shot TabPFN Benchmark",
+  "id": "rana2hin/digital-banking-fewshot-fraud",
+  "title": "digital-banking-fewshot-fraud",
   "code_file": "run_kaggle.py",
   "language": "python",
   "kernel_type": "script",

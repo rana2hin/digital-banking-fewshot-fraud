@@ -34,4 +34,4 @@ jobs:
           set -euo pipefail
           kaggle kernels push -p kaggle/
           echo "Kernel pushed successfully. Monitor with:"
-          echo "kaggle kernels status ${{ secrets.KAGGLE_USERNAME }}/banking-fewshot-tabpfn-benchmark"
+          echo "kaggle kernels status ${{ secrets.KAGGLE_USERNAME }}/digital-banking-fewshot-fraud"

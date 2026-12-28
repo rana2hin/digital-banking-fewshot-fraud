@@ -6,7 +6,7 @@ on:
       kernel_slug:
         description: "Kaggle kernel slug (without username prefix)"
         required: false
-        default: "banking-fewshot-tabpfn-benchmark"
+        default: "digital-banking-fewshot-fraud"
       tail_lines:
         description: "Number of trailing log lines to print"
         required: false
@@ -39,7 +39,7 @@ jobs:
       - name: Fetch Kaggle kernel status and output logs
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
-          KERNEL_SLUG: ${{ inputs.kernel_slug || 'banking-fewshot-tabpfn-benchmark' }}
+          KERNEL_SLUG: ${{ inputs.kernel_slug || 'digital-banking-fewshot-fraud' }}
           TAIL_LINES: ${{ inputs.tail_lines || '150' }}
         run: |
           set -u
