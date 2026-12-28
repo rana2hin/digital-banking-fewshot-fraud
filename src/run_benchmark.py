@@ -1,4 +1,4 @@
-"""Main CLI orchestrator: Dual-T4 GPU parallel, checkpointed open-set & few-shot benchmark."""
+"""Main CLI orchestrator: Two-Stage Tier-1 -> Tier-2 GPU parallel, checkpointed benchmark."""
 
 from __future__ import annotations
 
@@ -73,6 +73,41 @@ def _export_ledger_timeline(df: pd.DataFrame, preds_dir: Path) -> None:
     daily.to_csv(preds_dir / "ledger_timeline.csv", index=False)
 
 
+def _predict_tier2_gated(
+    model: Any,
+    df: pd.DataFrame,
+    X_np: np.ndarray,
+    t1_mask: np.ndarray,
+    encoder: SafeCategoricalEncoder,
+    active_classes: list[int],
+    pi_true: dict[int, float] | None = None,
+    pi_ctx: dict[int, float] | None = None,
+) -> np.ndarray:
+    """
+    True Two-Stage Tier-1 -> Tier-2 inference (Plan.md Section 3.1):
+    Only forwards the elevated Tier-1 candidate slice (~15% of traffic) to TabPFN Tier-2;
+    clearly routine legitimate traffic (t1_mask == False) is resolved as legitimate immediately
+    with zero GPU cost (~6.7x faster inference).
+    """
+    n_rows = len(df)
+    proba = np.zeros((n_rows, len(active_classes)), dtype=np.float64)
+    legit_idx = active_classes.index(0)
+    proba[:, legit_idx] = 1.0
+
+    pass_idx = np.flatnonzero(t1_mask)
+    if len(pass_idx) > 0:
+        sub_proba = model.predict_proba(
+            df.iloc[pass_idx],
+            encoder,
+            active_classes,
+            X_test_np=X_np[pass_idx],
+        )
+        if pi_true is not None and pi_ctx is not None:
+            sub_proba = recalibrate_prior_odds(sub_proba, active_classes, pi_true, pi_ctx)
+        proba[pass_idx] = sub_proba
+    return proba
+
+
 def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
     """Execute one independent (wave, seed) task pinned to a specific GPU worker."""
     gpu_id = task["gpu_id"]
@@ -138,9 +173,11 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
     q_ent = float(cfg["calibration"]["openset_known_quantile_entropy"])
     tier1_frac = float(cfg["calibration"]["tier1_forward_fraction"])
 
-    # Fit Tier-1 pre-filter strictly on Base Train (Days 1-75)
+    # Fit Tier-1 fast LightGBM pre-filter strictly on Base Train (Days 1-75)
     tier1 = Tier1PreFilter(seed=seed, mock=mock_models).fit(base_train, encoder)
-    tier1_thresh = float(np.quantile(tier1.score(val_df, encoder), 1.0 - tier1_frac))
+    t1_val_scores = tier1.score(val_df, encoder)
+    tier1_thresh = float(np.quantile(t1_val_scores, 1.0 - tier1_frac))
+    t1_val_mask = t1_val_scores >= tier1_thresh
 
     y_val = val_df["label_class"].to_numpy(dtype=int)
     X_val_np = encoder.transform_numpy(val_df)
@@ -207,6 +244,7 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
 
         for model_name, regime in eval_jobs:
             use_ctx = regime in ("context_8k", "context_matched")
+            use_tier1_gate = model_name.startswith("TabPFN")
             tr_df = ctx_df if use_ctx else full_train_df
             X_tr_np = X_ctx_np if use_ctx else X_full_np
             y_tr = tr_df["label_class"].to_numpy(dtype=int)
@@ -239,18 +277,45 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
             fit_sec = time.perf_counter() - t_fit0
 
             t_pred0 = time.perf_counter()
-            val_proba = model.predict_proba(val_df, encoder, active_classes, X_test_np=X_val_np)
-            eval_proba = model.predict_proba(
-                ep.eval_full_df, encoder, active_classes, X_test_np=X_eval_np
-            )
+            if use_tier1_gate:
+                # Two-Stage Tier-1 -> Tier-2: TabPFN only scores the top-15% elevated slice (~6.7x faster)
+                val_proba = _predict_tier2_gated(
+                    model=model,
+                    df=val_df,
+                    X_np=X_val_np,
+                    t1_mask=t1_val_mask,
+                    encoder=encoder,
+                    active_classes=active_classes,
+                    pi_true=pi_true if use_ctx else None,
+                    pi_ctx=pi_ctx if use_ctx else None,
+                )
+                eval_proba = _predict_tier2_gated(
+                    model=model,
+                    df=ep.eval_full_df,
+                    X_np=X_eval_np,
+                    t1_mask=t1_pass_mask,
+                    encoder=encoder,
+                    active_classes=active_classes,
+                    pi_true=pi_true if use_ctx else None,
+                    pi_ctx=pi_ctx if use_ctx else None,
+                )
+            else:
+                val_proba = model.predict_proba(val_df, encoder, active_classes, X_test_np=X_val_np)
+                eval_proba = model.predict_proba(
+                    ep.eval_full_df, encoder, active_classes, X_test_np=X_eval_np
+                )
+                if use_ctx:
+                    val_proba = recalibrate_prior_odds(val_proba, active_classes, pi_true, pi_ctx)
+                    eval_proba = recalibrate_prior_odds(eval_proba, active_classes, pi_true, pi_ctx)
             pred_sec = time.perf_counter() - t_pred0
 
-            if use_ctx:
-                val_proba = recalibrate_prior_odds(val_proba, active_classes, pi_true, pi_ctx)
-                eval_proba = recalibrate_prior_odds(eval_proba, active_classes, pi_true, pi_ctx)
-
             calib = calibrate_open_set(
-                val_proba, y_val, active_classes, q_conf=q_conf, q_entropy=q_ent
+                val_proba,
+                y_val,
+                active_classes,
+                q_conf=q_conf,
+                q_entropy=q_ent,
+                tier1_mask=t1_val_mask if use_tier1_gate else None,
             )
             y_pred_05, s_atk, norm_ent = route_open_set(eval_proba, calib, fpr_level="0.5")
             y_pred_10, _, _ = route_open_set(eval_proba, calib, fpr_level="1.0")
@@ -270,8 +335,9 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
                 tau_10=calib.tau_10,
             )
 
+            stage_tag = "T1->T2" if use_tier1_gate else regime[:4]
             print(
-                f"    [{gpu_tag} | {w_name} | s{seed} | k={k:2d} | {model_name:15s} ({regime[:4]})] "
+                f"    [{gpu_tag} | {w_name} | s{seed} | k={k:2d} | {model_name:15s} ({stage_tag})] "
                 f"fit={fit_sec:4.1f}s pred={pred_sec:4.1f}s | "
                 f"Rec@1%={100.0 * res['recall_at_1.0_fpr']:5.1f}% | "
                 f"F1={res['macro_f1_attacks']:.3f}",
@@ -307,7 +373,7 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
                 **res,
             })
 
-            # Two-stage Tier-1 -> Tier-2 simulation
+            # Two-stage Tier-1 -> Tier-2 summary logging
             if regime in ("context_8k", "full_history") and k in (10, max(k_values)):
                 s_atk_t2 = np.where(t1_pass_mask, s_atk, 0.0)
                 y_pred_10_t2 = np.where(t1_pass_mask, y_pred_10, 0)
@@ -473,7 +539,7 @@ def run_benchmark(
 
     print(
         f"[3/5] Dispatching {len(tasks)} (wave, seed) tasks across {n_workers} worker(s) "
-        f"(gpus={n_gpus}, k={k_values}, mock={mock_models}) ...",
+        f"(gpus={n_gpus}, k={k_values}, mock={mock_models}, TabPFN=Tier1->Tier2 top-{int(100*cfg['calibration']['tier1_forward_fraction'])}%) ...",
         flush=True,
     )
 
@@ -505,6 +571,8 @@ def run_benchmark(
         "project": cfg["project"]["name"],
         "fast_smoke": fast_smoke,
         "mock_models": mock_models,
+        "tier1_gated_tabpfn": True,
+        "tier1_forward_fraction": float(cfg["calibration"]["tier1_forward_fraction"]),
         "gpu_count": n_gpus,
         "parallel_workers": n_workers,
         "total_runs": int(len(bench_df)),

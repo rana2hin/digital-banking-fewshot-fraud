@@ -70,8 +70,9 @@ def calibrate_open_set(
     active_classes: list[int],
     q_conf: float = 0.10,
     q_entropy: float = 0.90,
+    tier1_mask: np.ndarray | None = None,
 ) -> OpenSetCalibration:
-    """Calibrate fixed-FPR thresholds on y_val==0 and open-set gates on y_val>0."""
+    """Calibrate fixed-FPR thresholds on y_val==0 and open-set gates on Tier-2 y_val>0."""
     y_val = np.asarray(y_val, dtype=int)
     s_val = compute_attack_score(val_proba, active_classes)
     legit_scores = s_val[y_val == 0]
@@ -83,6 +84,10 @@ def calibrate_open_set(
 
     _, peak_conf, norm_ent, _ = compute_conditional_uncertainty(val_proba, active_classes)
     atk_mask = y_val > 0
+    if tier1_mask is not None:
+        t2_atk_mask = atk_mask & np.asarray(tier1_mask, dtype=bool)
+        if np.any(t2_atk_mask):
+            atk_mask = t2_atk_mask
     if np.any(atk_mask):
         gamma = float(np.quantile(peak_conf[atk_mask], q_conf))
         eta = float(np.quantile(norm_ent[atk_mask], q_entropy))

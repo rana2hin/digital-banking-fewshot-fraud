@@ -1,12 +1,6 @@
 name: 3 - Push & Run Analysis on Kaggle GPU
 
 on:
-  push:
-    branches: [ main ]
-    paths:
-      - "src/**"
-      - "configs/**"
-      - "kaggle/**"
   workflow_dispatch:
 
 concurrency:
@@ -26,7 +20,7 @@ jobs:
       - name: Install Kaggle CLI
         run: pip install kaggle
 
-      - name: Push kernel to Kaggle (auto-starts GPU execution)
+      - name: Push kernel to Kaggle (manual trigger only)
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
