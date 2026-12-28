@@ -1,0 +1,108 @@
+diff --git a/.github/workflows/pull-kaggle-logs.yml b/.github/workflows/pull-kaggle-logs.yml
+new file mode 100644
+index 0000000..5e1280c
+--- /dev/null
++++ b/.github/workflows/pull-kaggle-logs.yml
+@@ -0,0 +1,102 @@
++name: "4 - Pull Kaggle Kernel Status & Logs"
++
++on:
++  workflow_dispatch:
++    inputs:
++      kernel_slug:
++        description: "Kaggle kernel slug (without username prefix)"
++        required: false
++        default: "banking-fewshot-tabpfn-benchmark"
++      tail_lines:
++        description: "Number of trailing log lines to print"
++        required: false
++        default: "150"
++
++jobs:
++  pull-logs:
++    runs-on: ubuntu-latest
++    steps:
++      - name: Checkout repository
++        uses: actions/checkout@v4
++
++      - name: Set up Python
++        uses: actions/setup-python@v5
++        with:
++          python-version: "3.11"
++
++      - name: Install Kaggle CLI
++        run: pip install -q kaggle
++
++      - name: Configure Kaggle credentials
++        env:
++          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
++          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
++        run: |
++          mkdir -p ~/.kaggle
++          printf '{"username":"%s","key":"%s"}\n' "$KAGGLE_USERNAME" "$KAGGLE_KEY" > ~/.kaggle/kaggle.json
++          chmod 600 ~/.kaggle/kaggle.json
++
++      - name: Fetch Kaggle kernel status and output logs
++        env:
++          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
++          KERNEL_SLUG: ${{ inputs.kernel_slug || 'banking-fewshot-tabpfn-benchmark' }}
++          TAIL_LINES: ${{ inputs.tail_lines || '150' }}
++        run: |
++          set -u
++          FULL_SLUG="${KAGGLE_USERNAME}/${KERNEL_SLUG}"
++          echo "=== Kaggle Kernel Status (${FULL_SLUG}) ==="
++          kaggle kernels status "${FULL_SLUG}" || true
++
++          mkdir -p kaggle_logs
++          echo ""
++          echo "=== Downloading Kernel Outputs & Logs ==="
++          kaggle kernels output "${FULL_SLUG}" -p kaggle_logs || true
++          ls -la kaggle_logs/
++
++          python3 - << 'PYEOF'
++          import json
++          import os
++          from pathlib import Path
++
++          tail_n = int(os.environ.get("TAIL_LINES", "150"))
++          log_dir = Path("kaggle_logs")
++          log_files = sorted(log_dir.glob("*.log"))
++
++          if not log_files:
++              print("\n[INFO] No .log file downloaded (kernel may still be queued/running or produced no log yet).")
++              raise SystemExit(0)
++
++          for lf in log_files:
++              raw = lf.read_text(encoding="utf-8", errors="replace")
++              lines = []
++              try:
++                  parsed = json.loads(raw)
++                  if isinstance(parsed, list):
++                      for entry in parsed:
++                          if isinstance(entry, dict) and "data" in entry:
++                              stream = entry.get("stream_name", "stdout")
++                              for ln in str(entry["data"]).splitlines():
++                                  lines.append(f"[{stream}] {ln}")
++                  else:
++                      lines = raw.splitlines()
++              except Exception:
++                  lines = raw.splitlines()
++
++              print(f"\n=== Parsed Log: {lf.name} (total {len(lines)} lines; showing last {tail_n}) ===")
++              tail = lines[-tail_n:]
++              print("\n".join(tail))
++
++              summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
++              if summary_path:
++                  with open(summary_path, "a", encoding="utf-8") as sf:
++                      sf.write(f"### Kaggle Log: `{lf.name}` (last {min(len(lines), tail_n)} of {len(lines)} lines)\n\n")
++                      sf.write("```text\n" + "\n".join(tail) + "\n```\n")
++          PYEOF
++
++      - name: Upload Kaggle logs artifact
++        uses: actions/upload-artifact@v4
++        if: always()
++        with:
++          name: kaggle-kernel-logs
++          path: kaggle_logs/
++          if-no-files-found: ignore
