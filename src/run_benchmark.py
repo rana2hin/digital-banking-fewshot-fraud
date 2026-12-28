@@ -79,10 +79,10 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
     if gpu_id is not None:
         os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
     device = "cuda:0" if gpu_id is not None else "cpu"
+    gpu_tag = f"GPU:{gpu_id}" if gpu_id is not None else "CPU"
 
     ckpt_dir = Path(task["ckpt_dir"])
     preds_dir = Path(task["preds_dir"])
-    w_idx = int(task["w_idx"])
     w_cid = int(task["w_cid"])
     w_name = str(task["w_name"])
     w_sday = int(task["w_sday"])
@@ -116,11 +116,22 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
 
     horizon_h = int(cfg["few_shot"]["eval_horizon_hours"])
     prior_cap = int(cfg["few_shot"]["prior_wave_retention_cap"])
+    models_cfg = cfg["models"]
     max_ctx = int(
-        cfg["models"]["tabpfn_smoke_ctx"] if fast_smoke else cfg["models"]["tabpfn_max_ctx"]
+        models_cfg["tabpfn_smoke_ctx"] if fast_smoke else models_cfg["tabpfn_max_ctx"]
     )
-    early_stop = int(cfg["models"]["gbdt_early_stopping"])
-    run_ctx_ablation = bool(cfg["models"].get("run_context_matched_gbdt_ablation", True)) and (
+    tabpfn_n_est = int(
+        models_cfg.get("tabpfn_n_estimators_smoke", 2)
+        if fast_smoke
+        else models_cfg.get("tabpfn_n_estimators_full", 4)
+    )
+    tabpfn_fast_n_est = int(
+        models_cfg.get("tabpfn_fast_n_estimators_smoke", 1)
+        if fast_smoke
+        else models_cfg.get("tabpfn_fast_n_estimators_full", 2)
+    )
+    early_stop = int(models_cfg["gbdt_early_stopping"])
+    run_ctx_ablation = bool(models_cfg.get("run_context_matched_gbdt_ablation", True)) and (
         not fast_smoke
     )
     q_conf = float(cfg["calibration"]["openset_known_quantile_conf"])
@@ -200,12 +211,20 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
             X_tr_np = X_ctx_np if use_ctx else X_full_np
             y_tr = tr_df["label_class"].to_numpy(dtype=int)
 
+            n_est_override = None
+            if model_name == "TabPFN-3.5":
+                n_est_override = tabpfn_n_est
+            elif model_name == "TabPFN-3.5-Fast":
+                n_est_override = tabpfn_fast_n_est
+
             model = create_model(
                 model_name=model_name,
                 seed=seed,
                 early_stopping=early_stop,
                 mock=mock_models,
                 device=device,
+                fast_smoke=fast_smoke,
+                tabpfn_n_estimators=n_est_override,
             )
             t_fit0 = time.perf_counter()
             model.fit(
@@ -219,10 +238,12 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
             )
             fit_sec = time.perf_counter() - t_fit0
 
+            t_pred0 = time.perf_counter()
             val_proba = model.predict_proba(val_df, encoder, active_classes, X_test_np=X_val_np)
             eval_proba = model.predict_proba(
                 ep.eval_full_df, encoder, active_classes, X_test_np=X_eval_np
             )
+            pred_sec = time.perf_counter() - t_pred0
 
             if use_ctx:
                 val_proba = recalibrate_prior_odds(val_proba, active_classes, pi_true, pi_ctx)
@@ -249,6 +270,14 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
                 tau_10=calib.tau_10,
             )
 
+            print(
+                f"    [{gpu_tag} | {w_name} | s{seed} | k={k:2d} | {model_name:15s} ({regime[:4]})] "
+                f"fit={fit_sec:4.1f}s pred={pred_sec:4.1f}s | "
+                f"Rec@1%={100.0 * res['recall_at_1.0_fpr']:5.1f}% | "
+                f"F1={res['macro_f1_attacks']:.3f}",
+                flush=True,
+            )
+
             if k == 0:
                 baseline_known_f1[(model_name, regime)] = res["known_macro_f1_attacks"]
                 delta_f1 = 0.0
@@ -269,6 +298,7 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
                 "regime": regime,
                 "gpu_id": -1 if gpu_id is None else int(gpu_id),
                 "fit_seconds": round(fit_sec, 3),
+                "pred_seconds": round(pred_sec, 3),
                 "tau_05": calib.tau_05,
                 "tau_10": calib.tau_10,
                 "gamma_conf": calib.gamma_conf,
@@ -341,7 +371,7 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
                         active_classes=active_classes,
                         tier1_forward_fraction=tier1_frac,
                         n_warmup=1 if fast_smoke else 2,
-                        n_batches=5 if fast_smoke else 20,
+                        n_batches=3 if fast_smoke else 10,
                         seed=seed,
                     )
                     latency_rows.append(lat)
@@ -363,7 +393,6 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
 
     release_gpu_memory()
     dt = time.perf_counter() - t0
-    gpu_tag = f"GPU:{gpu_id}" if gpu_id is not None else "CPU"
     print(
         f"    [{gpu_tag}] Completed {w_name} seed={seed} ({len(rows)} runs) in {dt:.1f}s",
         flush=True,

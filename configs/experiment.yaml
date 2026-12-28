@@ -17,9 +17,13 @@ few_shot:
   eval_horizon_hours: 72
 
 models:
-  tabpfn_max_ctx: 8000
-  tabpfn_smoke_ctx: 4000
-  gbdt_early_stopping: 40
+  tabpfn_max_ctx: 6000
+  tabpfn_smoke_ctx: 2000
+  tabpfn_n_estimators_full: 4
+  tabpfn_n_estimators_smoke: 2
+  tabpfn_fast_n_estimators_full: 2
+  tabpfn_fast_n_estimators_smoke: 1
+  gbdt_early_stopping: 35
   run_context_matched_gbdt_ablation: true
 
 calibration:
