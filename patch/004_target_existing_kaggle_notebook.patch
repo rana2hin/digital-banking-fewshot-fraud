@@ -1,0 +1,45 @@
+diff --git a/.github/workflows/pull-kaggle-logs.yml b/.github/workflows/pull-kaggle-logs.yml
+index 5e1280c..907c2b2 100644
+--- a/.github/workflows/pull-kaggle-logs.yml
++++ b/.github/workflows/pull-kaggle-logs.yml
+@@ -6,7 +6,7 @@ on:
+       kernel_slug:
+         description: "Kaggle kernel slug (without username prefix)"
+         required: false
+-        default: "banking-fewshot-tabpfn-benchmark"
++        default: "digital-banking-fewshot-fraud"
+       tail_lines:
+         description: "Number of trailing log lines to print"
+         required: false
+@@ -39,7 +39,7 @@ jobs:
+       - name: Fetch Kaggle kernel status and output logs
+         env:
+           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+-          KERNEL_SLUG: ${{ inputs.kernel_slug || 'banking-fewshot-tabpfn-benchmark' }}
++          KERNEL_SLUG: ${{ inputs.kernel_slug || 'digital-banking-fewshot-fraud' }}
+           TAIL_LINES: ${{ inputs.tail_lines || '150' }}
+         run: |
+           set -u
+diff --git a/.github/workflows/run-kaggle.yml b/.github/workflows/run-kaggle.yml
+index 636d865..bd0b6bf 100644
+--- a/.github/workflows/run-kaggle.yml
++++ b/.github/workflows/run-kaggle.yml
+@@ -34,4 +34,4 @@ jobs:
+           set -euo pipefail
+           kaggle kernels push -p kaggle/
+           echo "Kernel pushed successfully. Monitor with:"
+-          echo "kaggle kernels status ${{ secrets.KAGGLE_USERNAME }}/banking-fewshot-tabpfn-benchmark"
++          echo "kaggle kernels status ${{ secrets.KAGGLE_USERNAME }}/digital-banking-fewshot-fraud"
+diff --git a/kaggle/kernel-metadata.json b/kaggle/kernel-metadata.json
+index 777c687..be5787d 100644
+--- a/kaggle/kernel-metadata.json
++++ b/kaggle/kernel-metadata.json
+@@ -1,6 +1,6 @@
+ {
+-  "id": "rana2hin/banking-fewshot-tabpfn-benchmark",
+-  "title": "Banking Few-Shot TabPFN Benchmark",
++  "id": "rana2hin/digital-banking-fewshot-fraud",
++  "title": "digital-banking-fewshot-fraud",
+   "code_file": "run_kaggle.py",
+   "language": "python",
+   "kernel_type": "script",
