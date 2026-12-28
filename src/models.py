@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import inspect
 from typing import Any
 
@@ -39,13 +40,45 @@ def align_proba_matrix(
     return out
 
 
-def detect_cuda_available() -> bool:
+def detect_cuda_count() -> int:
     try:
         import torch
 
-        return bool(torch.cuda.is_available())
+        return int(torch.cuda.device_count()) if torch.cuda.is_available() else 0
     except Exception:
-        return False
+        return 0
+
+
+def detect_cuda_available() -> bool:
+    return detect_cuda_count() > 0
+
+
+def release_gpu_memory() -> None:
+    """Aggressively free VRAM & host memory between TabPFN episodes on T4 16GB."""
+    gc.collect()
+    try:
+        import torch
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
+def prewarm_tabpfn_checkpoints(device: str = "cuda:0") -> None:
+    """Download/verify TabPFN-3.5 and TabPFN-3.5-Fast weights once before spawning GPU workers."""
+    import numpy as _np
+
+    rng = _np.random.default_rng(0)
+    X_tiny = rng.normal(size=(24, 6)).astype(_np.float32)
+    y_tiny = _np.array([0, 1] * 12, dtype=int)
+    for variant in ("v3.5", "v3.5-fast"):
+        m = TabPFNThreatModel(variant=variant, seed=0, device=device)
+        est = m._build_estimator()
+        est.fit(X_tiny, y_tiny)
+        _ = est.predict_proba(X_tiny[:4])
+        del est, m
+    release_gpu_memory()
 
 
 class BaseThreatModel:
@@ -54,9 +87,15 @@ class BaseThreatModel:
     name: str = "base"
     uses_context_window: bool = False
 
-    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
+    def __init__(
+        self,
+        seed: int = 11,
+        early_stopping: int = 40,
+        device: str | None = None,
+    ) -> None:
         self.seed = int(seed)
         self.early_stopping = int(early_stopping)
+        self.device = device or ("cuda:0" if detect_cuda_available() else "cpu")
         self.fitted_classes_: list[int] = []
         self.cls_to_idx_: dict[int, int] = {}
 
@@ -73,6 +112,8 @@ class BaseThreatModel:
         encoder: SafeCategoricalEncoder,
         val_df: pd.DataFrame | None = None,
         y_val: np.ndarray | None = None,
+        X_train_np: np.ndarray | None = None,
+        X_val_np: np.ndarray | None = None,
     ) -> "BaseThreatModel":
         raise NotImplementedError
 
@@ -81,12 +122,17 @@ class BaseThreatModel:
         test_df: pd.DataFrame,
         encoder: SafeCategoricalEncoder,
         active_classes: list[int],
+        X_test_np: np.ndarray | None = None,
     ) -> np.ndarray:
         raise NotImplementedError
 
+    def cleanup(self) -> None:
+        if hasattr(self, "model_"):
+            self.model_ = None
+
 
 class TabPFNThreatModel(BaseThreatModel):
-    """Wrapper for TabPFN-3.5 and TabPFN-3.5-Fast with KV-cache and GPU auto-detect."""
+    """Wrapper for TabPFN-3.5 and TabPFN-3.5-Fast with KV-cache and explicit GPU pinning."""
 
     uses_context_window = True
 
@@ -95,11 +141,11 @@ class TabPFNThreatModel(BaseThreatModel):
         variant: str = "v3.5",
         seed: int = 11,
         early_stopping: int = 40,
+        device: str | None = None,
     ) -> None:
-        super().__init__(seed=seed, early_stopping=early_stopping)
+        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
         self.variant = variant
         self.name = "TabPFN-3.5-Fast" if variant == "v3.5-fast" else "TabPFN-3.5"
-        self.device = "cuda" if detect_cuda_available() else "cpu"
         self.model_: Any = None
 
     def _build_estimator(self) -> Any:
@@ -141,9 +187,11 @@ class TabPFNThreatModel(BaseThreatModel):
         encoder: SafeCategoricalEncoder,
         val_df: pd.DataFrame | None = None,
         y_val: np.ndarray | None = None,
+        X_train_np: np.ndarray | None = None,
+        X_val_np: np.ndarray | None = None,
     ) -> "TabPFNThreatModel":
         y_enc = self._prepare_labels(y_train)
-        X_tr = encoder.transform_numpy(train_df)
+        X_tr = X_train_np if X_train_np is not None else encoder.transform_numpy(train_df)
         self.model_ = self._build_estimator()
         self.model_.fit(X_tr, y_enc)
         return self
@@ -153,10 +201,10 @@ class TabPFNThreatModel(BaseThreatModel):
         test_df: pd.DataFrame,
         encoder: SafeCategoricalEncoder,
         active_classes: list[int],
+        X_test_np: np.ndarray | None = None,
     ) -> np.ndarray:
-        X_te = encoder.transform_numpy(test_df)
-        # Chunk very large evaluation splits to keep T4 VRAM safely below 16GB
-        chunk_size = 4096 if self.device == "cuda" else 1024
+        X_te = X_test_np if X_test_np is not None else encoder.transform_numpy(test_df)
+        chunk_size = 4096 if self.device.startswith("cuda") else 1024
         if len(X_te) <= chunk_size:
             raw = self.model_.predict_proba(X_te)
         else:
@@ -167,13 +215,22 @@ class TabPFNThreatModel(BaseThreatModel):
             raw = np.vstack(parts)
         return align_proba_matrix(raw, self.fitted_classes_, active_classes)
 
+    def cleanup(self) -> None:
+        self.model_ = None
+        release_gpu_memory()
+
 
 class XGBoostThreatModel(BaseThreatModel):
     name = "XGBoost"
     uses_context_window = False
 
-    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
-        super().__init__(seed=seed, early_stopping=early_stopping)
+    def __init__(
+        self,
+        seed: int = 11,
+        early_stopping: int = 40,
+        device: str | None = None,
+    ) -> None:
+        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
         self.model_: Any = None
 
     def fit(
@@ -183,14 +240,15 @@ class XGBoostThreatModel(BaseThreatModel):
         encoder: SafeCategoricalEncoder,
         val_df: pd.DataFrame | None = None,
         y_val: np.ndarray | None = None,
+        X_train_np: np.ndarray | None = None,
+        X_val_np: np.ndarray | None = None,
     ) -> "XGBoostThreatModel":
         from xgboost import XGBClassifier
 
         y_enc = self._prepare_labels(y_train)
-        X_tr = encoder.transform_numpy(train_df)
+        X_tr = X_train_np if X_train_np is not None else encoder.transform_numpy(train_df)
         sample_w = compute_dampened_sample_weights(y_enc, power=0.5)
         n_cls = len(self.fitted_classes_)
-        device = "cuda" if detect_cuda_available() else "cpu"
 
         params: dict[str, Any] = {
             "n_estimators": 500,
@@ -202,15 +260,16 @@ class XGBoostThreatModel(BaseThreatModel):
             "num_class": n_cls,
             "eval_metric": "mlogloss",
             "tree_method": "hist",
-            "device": device,
+            "device": self.device,
             "random_state": self.seed,
-            "n_jobs": -1,
+            "n_jobs": 2,
         }
         fit_kwargs: dict[str, Any] = {"sample_weight": sample_w, "verbose": False}
         if val_df is not None and y_val is not None:
             mask = np.isin(y_val, self.fitted_classes_)
             if np.any(mask):
-                X_v = encoder.transform_numpy(val_df.iloc[np.flatnonzero(mask)])
+                idx = np.flatnonzero(mask)
+                X_v = X_val_np[idx] if X_val_np is not None else encoder.transform_numpy(val_df.iloc[idx])
                 y_v = np.array([self.cls_to_idx_[int(v)] for v in y_val[mask]], dtype=int)
                 params["early_stopping_rounds"] = self.early_stopping
                 fit_kwargs["eval_set"] = [(X_v, y_v)]
@@ -224,8 +283,9 @@ class XGBoostThreatModel(BaseThreatModel):
         test_df: pd.DataFrame,
         encoder: SafeCategoricalEncoder,
         active_classes: list[int],
+        X_test_np: np.ndarray | None = None,
     ) -> np.ndarray:
-        X_te = encoder.transform_numpy(test_df)
+        X_te = X_test_np if X_test_np is not None else encoder.transform_numpy(test_df)
         raw = self.model_.predict_proba(X_te)
         return align_proba_matrix(raw, self.fitted_classes_, active_classes)
 
@@ -234,8 +294,13 @@ class LightGBMThreatModel(BaseThreatModel):
     name = "LightGBM"
     uses_context_window = False
 
-    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
-        super().__init__(seed=seed, early_stopping=early_stopping)
+    def __init__(
+        self,
+        seed: int = 11,
+        early_stopping: int = 40,
+        device: str | None = None,
+    ) -> None:
+        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
         self.model_: Any = None
 
     def fit(
@@ -245,6 +310,8 @@ class LightGBMThreatModel(BaseThreatModel):
         encoder: SafeCategoricalEncoder,
         val_df: pd.DataFrame | None = None,
         y_val: np.ndarray | None = None,
+        X_train_np: np.ndarray | None = None,
+        X_val_np: np.ndarray | None = None,
     ) -> "LightGBMThreatModel":
         import lightgbm as lgb
 
@@ -263,7 +330,7 @@ class LightGBMThreatModel(BaseThreatModel):
             objective="multiclass",
             num_class=n_cls,
             random_state=self.seed,
-            n_jobs=-1,
+            n_jobs=2,
             verbose=-1,
         )
         fit_kwargs: dict[str, Any] = {
@@ -286,6 +353,7 @@ class LightGBMThreatModel(BaseThreatModel):
         test_df: pd.DataFrame,
         encoder: SafeCategoricalEncoder,
         active_classes: list[int],
+        X_test_np: np.ndarray | None = None,
     ) -> np.ndarray:
         X_te = encoder.transform_dataframe(test_df)
         raw = self.model_.predict_proba(X_te)
@@ -296,8 +364,13 @@ class CatBoostThreatModel(BaseThreatModel):
     name = "CatBoost"
     uses_context_window = False
 
-    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
-        super().__init__(seed=seed, early_stopping=early_stopping)
+    def __init__(
+        self,
+        seed: int = 11,
+        early_stopping: int = 40,
+        device: str | None = None,
+    ) -> None:
+        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
         self.model_: Any = None
 
     def fit(
@@ -307,11 +380,13 @@ class CatBoostThreatModel(BaseThreatModel):
         encoder: SafeCategoricalEncoder,
         val_df: pd.DataFrame | None = None,
         y_val: np.ndarray | None = None,
+        X_train_np: np.ndarray | None = None,
+        X_val_np: np.ndarray | None = None,
     ) -> "CatBoostThreatModel":
         from catboost import CatBoostClassifier, Pool
 
         y_enc = self._prepare_labels(y_train)
-        X_tr = train_df[encoder.transform_dataframe(train_df).columns].copy()
+        X_tr = train_df[encoder.transform_dataframe(train_df.iloc[:1]).columns].copy()
         for col in CATEGORICAL_FEATURES:
             X_tr[col] = X_tr[col].astype(str)
         sample_w = compute_dampened_sample_weights(y_enc, power=0.5)
@@ -327,7 +402,6 @@ class CatBoostThreatModel(BaseThreatModel):
                 y_v = np.array([self.cls_to_idx_[int(v)] for v in y_val[mask]], dtype=int)
                 eval_pool = Pool(X_v, y_v, cat_features=CATEGORICAL_FEATURES)
 
-        # CPU CatBoost is fast and avoids T4 GPU MultiClass edge cases with tiny k=5 classes
         self.model_ = CatBoostClassifier(
             iterations=500,
             depth=6,
@@ -335,7 +409,7 @@ class CatBoostThreatModel(BaseThreatModel):
             loss_function="MultiClass",
             random_seed=self.seed,
             task_type="CPU",
-            thread_count=-1,
+            thread_count=2,
             verbose=False,
         )
         if eval_pool is not None:
@@ -349,6 +423,7 @@ class CatBoostThreatModel(BaseThreatModel):
         test_df: pd.DataFrame,
         encoder: SafeCategoricalEncoder,
         active_classes: list[int],
+        X_test_np: np.ndarray | None = None,
     ) -> np.ndarray:
         cols = encoder.transform_dataframe(test_df.iloc[:1]).columns
         X_te = test_df[cols].copy()
@@ -359,10 +434,10 @@ class CatBoostThreatModel(BaseThreatModel):
 
 
 class MockCentroidThreatModel(BaseThreatModel):
-    """Lightweight pure-NumPy Mahalanobis-like classifier strictly for --mock-models local CI tests."""
+    """Lightweight pure-NumPy centroid classifier strictly for --mock-models local CI tests."""
 
     def __init__(self, name: str, uses_ctx: bool = False, seed: int = 11) -> None:
-        super().__init__(seed=seed)
+        super().__init__(seed=seed, device="cpu")
         self.name = name
         self.uses_context_window = uses_ctx
         self.mu_: np.ndarray | None = None
@@ -376,16 +451,18 @@ class MockCentroidThreatModel(BaseThreatModel):
         encoder: SafeCategoricalEncoder,
         val_df: pd.DataFrame | None = None,
         y_val: np.ndarray | None = None,
+        X_train_np: np.ndarray | None = None,
+        X_val_np: np.ndarray | None = None,
     ) -> "MockCentroidThreatModel":
         y_enc = self._prepare_labels(y_train)
-        X = encoder.transform_numpy(train_df).astype(np.float64)
+        X = (X_train_np if X_train_np is not None else encoder.transform_numpy(train_df)).astype(
+            np.float64
+        )
         self.mu_ = np.mean(X, axis=0)
         self.std_ = np.std(X, axis=0) + 1e-6
         Xs = (X - self.mu_) / self.std_
         n_cls = len(self.fitted_classes_)
-        self.centroids_ = np.vstack(
-            [np.mean(Xs[y_enc == c], axis=0) for c in range(n_cls)]
-        )
+        self.centroids_ = np.vstack([np.mean(Xs[y_enc == c], axis=0) for c in range(n_cls)])
         return self
 
     def predict_proba(
@@ -393,8 +470,11 @@ class MockCentroidThreatModel(BaseThreatModel):
         test_df: pd.DataFrame,
         encoder: SafeCategoricalEncoder,
         active_classes: list[int],
+        X_test_np: np.ndarray | None = None,
     ) -> np.ndarray:
-        X = encoder.transform_numpy(test_df).astype(np.float64)
+        X = (X_test_np if X_test_np is not None else encoder.transform_numpy(test_df)).astype(
+            np.float64
+        )
         Xs = (X - self.mu_) / self.std_
         dists = np.linalg.norm(Xs[:, None, :] - self.centroids_[None, :, :], axis=2)
         logits = -0.35 * dists
@@ -457,6 +537,7 @@ def create_model(
     seed: int = 11,
     early_stopping: int = 40,
     mock: bool = False,
+    device: str | None = None,
 ) -> BaseThreatModel:
     if mock:
         return MockCentroidThreatModel(
@@ -465,13 +546,17 @@ def create_model(
             seed=seed,
         )
     if model_name == "TabPFN-3.5":
-        return TabPFNThreatModel(variant="v3.5", seed=seed, early_stopping=early_stopping)
+        return TabPFNThreatModel(
+            variant="v3.5", seed=seed, early_stopping=early_stopping, device=device
+        )
     if model_name == "TabPFN-3.5-Fast":
-        return TabPFNThreatModel(variant="v3.5-fast", seed=seed, early_stopping=early_stopping)
+        return TabPFNThreatModel(
+            variant="v3.5-fast", seed=seed, early_stopping=early_stopping, device=device
+        )
     if model_name == "XGBoost":
-        return XGBoostThreatModel(seed=seed, early_stopping=early_stopping)
+        return XGBoostThreatModel(seed=seed, early_stopping=early_stopping, device=device)
     if model_name == "LightGBM":
-        return LightGBMThreatModel(seed=seed, early_stopping=early_stopping)
+        return LightGBMThreatModel(seed=seed, early_stopping=early_stopping, device=device)
     if model_name == "CatBoost":
-        return CatBoostThreatModel(seed=seed, early_stopping=early_stopping)
+        return CatBoostThreatModel(seed=seed, early_stopping=early_stopping, device=device)
     raise ValueError(f"Unknown model name: {model_name}")

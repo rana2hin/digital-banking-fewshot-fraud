@@ -1,4 +1,4 @@
-"""Generate 4 publication LaTeX/CSV tables and 4 300-DPI figures from benchmark results."""
+"""Generate 4 publication LaTeX/CSV tables and 8 300-DPI publication figures."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from src.metrics import paired_significance
+from src.metrics import paired_significance, pr_auc_binary
 
 MODEL_ORDER = ["TabPFN-3.5", "TabPFN-3.5-Fast", "XGBoost", "LightGBM", "CatBoost"]
 PALETTE = {
@@ -21,6 +21,13 @@ PALETTE = {
     "XGBoost": "#C0392B",
     "LightGBM": "#D68910",
     "CatBoost": "#1E8449",
+}
+MARKERS = {
+    "TabPFN-3.5": "o",
+    "TabPFN-3.5-Fast": "s",
+    "XGBoost": "^",
+    "LightGBM": "D",
+    "CatBoost": "v",
 }
 
 
@@ -36,7 +43,6 @@ def _fmt_mean_std(vals: pd.Series, pct: bool = False, decimals: int = 3) -> str:
 
 def _write_csv_and_latex(df: pd.DataFrame, out_base: Path, caption: str, label: str) -> None:
     df.to_csv(out_base.with_suffix(".csv"), index=False)
-    # Build clean booktabs LaTeX table without requiring jinja2
     cols = list(df.columns)
     col_spec = "l" + "c" * (len(cols) - 1)
     lines = [
@@ -59,6 +65,21 @@ def _write_csv_and_latex(df: pd.DataFrame, out_base: Path, caption: str, label: 
     out_base.with_suffix(".tex").write_text("\n".join(lines), encoding="utf-8")
 
 
+def _compute_roc_pr_curves(y_bin: np.ndarray, scores: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Pure-NumPy exact ROC (fpr, tpr) and PR (recall, precision) curves."""
+    order = np.argsort(-scores, kind="mergesort")
+    y_s = y_bin[order]
+    n_pos = max(int(np.sum(y_s == 1)), 1)
+    n_neg = max(int(len(y_s) - n_pos), 1)
+    tp = np.cumsum(y_s == 1)
+    fp = np.cumsum(y_s == 0)
+    tpr = np.concatenate([[0.0], tp / n_pos])
+    fpr = np.concatenate([[0.0], fp / n_neg])
+    prec = np.concatenate([[1.0], tp / np.maximum(tp + fp, 1)])
+    rec = tpr
+    return fpr, tpr, rec, prec
+
+
 def generate_tables(
     bench_df: pd.DataFrame,
     lat_df: pd.DataFrame,
@@ -69,9 +90,7 @@ def generate_tables(
     models_present = [m for m in MODEL_ORDER if m in primary["model"].unique()]
     k_vals = sorted(primary["k"].unique().tolist())
 
-    # ------------------------------------------------------------------
     # Table 1: Binary Recall @ 0.5% / 1.0% FPR, PR-AUC, 72h Value Intercepted
-    # ------------------------------------------------------------------
     t1_rows = []
     for k in k_vals:
         sub_k = primary[primary["k"] == k]
@@ -97,9 +116,7 @@ def generate_tables(
         "tab:binary_72h",
     )
 
-    # ------------------------------------------------------------------
-    # Table 2: Multi-Class Attribution (Attack-only Macro-F1 & Per-Wave Recall)
-    # ------------------------------------------------------------------
+    # Table 2: Multi-Class Attribution
     t2_rows = []
     k_pos = [k for k in k_vals if k > 0]
     waves = sorted(primary["wave_name"].unique().tolist())
@@ -126,9 +143,7 @@ def generate_tables(
         "tab:multiclass",
     )
 
-    # ------------------------------------------------------------------
-    # Table 3: Open-Set Novelty at k=0 & Known-Attack Retention Delta F1
-    # ------------------------------------------------------------------
+    # Table 3: Open-Set Novelty at k=0 & Known-Attack Retention
     t3_rows = []
     sub_k0 = primary[primary["k"] == 0]
     sub_kmax = primary[primary["k"] == max(k_vals)]
@@ -154,12 +169,10 @@ def generate_tables(
         "tab:openset_retention",
     )
 
-    # ------------------------------------------------------------------
     # Table 4: Inference Latency & Two-Stage Tier-1 -> Tier-2 Throughput
-    # ------------------------------------------------------------------
     t4_rows = []
     for m in models_present:
-        l_sub = lat_df[lat_df["model"] == m]
+        l_sub = lat_df[lat_df["model"] == m] if len(lat_df) > 0 else pd.DataFrame()
         t2_sub = tier2_df[tier2_df["model"] == m] if len(tier2_df) > 0 else pd.DataFrame()
         t4_rows.append({
             "Model": m,
@@ -185,9 +198,7 @@ def generate_tables(
     if "TabPFN-3.5" in models_present:
         gbdt_sub = primary[primary["model"].isin(["XGBoost", "LightGBM", "CatBoost"])]
         if len(gbdt_sub) > 0:
-            best_gbdt = (
-                gbdt_sub.groupby("model")["macro_f1_attacks"].mean().idxmax()
-            )
+            best_gbdt = gbdt_sub.groupby("model")["macro_f1_attacks"].mean().idxmax()
             for k in k_vals:
                 a_df = primary[(primary["model"] == "TabPFN-3.5") & (primary["k"] == k)].sort_values(
                     ["wave_class_id", "seed"]
@@ -197,9 +208,7 @@ def generate_tables(
                 )
                 if len(a_df) == len(b_df) and len(a_df) > 0:
                     for metric in ["recall_at_1.0_fpr", "macro_f1_attacks", "value_intercepted_72h_pct_1.0"]:
-                        stat = paired_significance(
-                            a_df[metric].to_numpy(), b_df[metric].to_numpy()
-                        )
+                        stat = paired_significance(a_df[metric].to_numpy(), b_df[metric].to_numpy())
                         sig_rows.append({
                             "k": k,
                             "metric": metric,
@@ -212,14 +221,19 @@ def generate_tables(
 
 def generate_figures(
     bench_df: pd.DataFrame,
+    lat_df: pd.DataFrame,
     preds_dir: Path,
     figures_dir: Path,
 ) -> None:
     plt.rcParams.update({
         "font.family": "DejaVu Sans",
         "font.size": 10,
+        "axes.titlesize": 11,
+        "axes.labelsize": 10,
         "axes.spines.top": False,
         "axes.spines.right": False,
+        "axes.edgecolor": "#444444",
+        "grid.color": "#CCCCCC",
     })
 
     primary = bench_df[bench_df["regime"].isin(["context_8k", "full_history"])].copy()
@@ -229,10 +243,10 @@ def generate_figures(
     # ------------------------------------------------------------------
     # Fig 1: 2-panel Few-Shot Curves (Binary Recall @ 1% FPR & Macro-F1)
     # ------------------------------------------------------------------
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), dpi=300)
+    fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.6), dpi=300)
     for ax, col, ylabel, title in [
-        (axes[0], "recall_at_1.0_fpr", "Binary Recall @ 1.0% FPR (%)", "Binary Interception vs. Shot Budget"),
-        (axes[1], "macro_f1_attacks", "Attack-Only Macro-F1", "Multi-Class Attribution vs. Shot Budget"),
+        (axes[0], "recall_at_1.0_fpr", "Binary Recall @ 1.0% FPR (%)", "A. Binary Interception vs. Shot Budget"),
+        (axes[1], "macro_f1_attacks", "Attack-Only Macro-F1", "B. Multi-Class Attribution vs. Shot Budget"),
     ]:
         mult = 100.0 if col == "recall_at_1.0_fpr" else 1.0
         for m in models_present:
@@ -241,21 +255,32 @@ def generate_figures(
             means = g.mean().reindex(k_vals) * mult
             stds = g.std().fillna(0.0).reindex(k_vals) * mult
             color = PALETTE.get(m, "#333333")
-            ax.plot(k_vals, means, marker="o", linewidth=2.0, label=m, color=color)
-            ax.fill_between(k_vals, means - stds, means + stds, alpha=0.14, color=color)
+            lw = 2.6 if m.startswith("TabPFN") else 1.9
+            ls = "-" if m != "TabPFN-3.5-Fast" else "--"
+            ax.plot(
+                k_vals,
+                means,
+                marker=MARKERS.get(m, "o"),
+                linewidth=lw,
+                linestyle=ls,
+                markersize=6.5,
+                label=m,
+                color=color,
+            )
+            ax.fill_between(k_vals, means - stds, means + stds, alpha=0.13, color=color)
         ax.set_xticks(k_vals)
         ax.set_xlabel("Confirmed Emerging-Wave Labels (k)")
         ax.set_ylabel(ylabel)
-        ax.set_title(title, fontweight="bold")
-        ax.grid(True, linestyle="--", alpha=0.35)
-    axes[1].legend(frameon=False, loc="lower right", fontsize=8.5)
+        ax.set_title(title, fontweight="bold", pad=8)
+        ax.grid(True, linestyle="--", alpha=0.45)
+    axes[1].legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", loc="lower right", fontsize=8.5)
     fig.tight_layout()
-    fig.savefig(figures_dir / "fig1_fewshot_curves.png", dpi=300)
-    fig.savefig(figures_dir / "fig1_fewshot_curves.pdf")
+    fig.savefig(figures_dir / "fig1_fewshot_curves.png", dpi=300, bbox_inches="tight")
+    fig.savefig(figures_dir / "fig1_fewshot_curves.pdf", bbox_inches="tight")
     plt.close(fig)
 
     # ------------------------------------------------------------------
-    # Fig 2: 72-Hour Value Intercepted Across Waves 1-3 (at k=10 or max k)
+    # Fig 2: 72-Hour Value Intercepted Across Waves 1-3 (with value labels)
     # ------------------------------------------------------------------
     k_target = 10 if 10 in k_vals else max(k_vals)
     sub_f2 = primary[primary["k"] == k_target]
@@ -263,21 +288,40 @@ def generate_figures(
     x = np.arange(len(waves))
     width = 0.78 / max(len(models_present), 1)
 
-    fig, ax = plt.subplots(figsize=(9.5, 4.5), dpi=300)
+    fig, ax = plt.subplots(figsize=(10.2, 4.7), dpi=300)
     for i, m in enumerate(models_present):
         vals = [
             float(sub_f2[(sub_f2["model"] == m) & (sub_f2["wave_name"] == w)]["value_intercepted_72h_pct_1.0"].mean())
             for w in waves
         ]
         offset = (i - (len(models_present) - 1) / 2.0) * width
-        ax.bar(x + offset, vals, width=width * 0.92, label=m, color=PALETTE.get(m, "#555555"))
+        bars = ax.bar(
+            x + offset,
+            vals,
+            width=width * 0.90,
+            label=m,
+            color=PALETTE.get(m, "#555555"),
+            edgecolor="white",
+            linewidth=0.6,
+        )
+        for b, v in zip(bars, vals):
+            if not np.isnan(v):
+                ax.text(
+                    b.get_x() + b.get_width() / 2.0,
+                    v + 1.5,
+                    f"{v:.0f}%",
+                    ha="center",
+                    va="bottom",
+                    fontsize=7.5,
+                    color="#222222",
+                )
     ax.set_xticks(x)
-    ax.set_xticklabels([w.replace("_", "\n") for w in waves])
+    ax.set_xticklabels([w.replace("_", "\n").title() for w in waves])
     ax.set_ylabel("72h Fraud Value Intercepted (% of BDT Exposure)")
-    ax.set_title(f"72-Hour Simulated Fraud Value Intercepted @ 1.0% FPR (k = {k_target})", fontweight="bold")
-    ax.set_ylim(0, 108)
-    ax.grid(True, axis="y", linestyle="--", alpha=0.35)
-    ax.legend(frameon=False, ncol=min(len(models_present), 5), loc="upper center", bbox_to_anchor=(0.5, -0.18))
+    ax.set_title(f"72-Hour Simulated Fraud Value Intercepted @ 1.0% FPR (k = {k_target})", fontweight="bold", pad=10)
+    ax.set_ylim(0, 112)
+    ax.grid(True, axis="y", linestyle="--", alpha=0.4)
+    ax.legend(frameon=False, ncol=min(len(models_present), 5), loc="upper center", bbox_to_anchor=(0.5, -0.17))
     fig.tight_layout()
     fig.savefig(figures_dir / "fig2_72h_value_intercepted.png", dpi=300, bbox_inches="tight")
     fig.savefig(figures_dir / "fig2_72h_value_intercepted.pdf", bbox_inches="tight")
@@ -296,10 +340,10 @@ def generate_figures(
             t_labels = ["Legit", "ATO", "Card BIN", "APP Scam", f"Wave {w_cid-3}"]
             p_labels = ["Legit", "ATO", "Card BIN", "APP Scam", f"Wave {w_cid-3}", "Unknown"]
 
-            fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.6), dpi=300)
+            fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.7), dpi=300)
             for ax, yt, yp, title in [
-                (axes[0], c_data["y_true_k0"], c_data["y_pred_k0"], "k = 0 (Open-Set Discovery)"),
-                (axes[1], c_data["y_true_k20"], c_data["y_pred_k20"], f"k = {max(k_vals)} (Few-Shot Onboarded)"),
+                (axes[0], c_data["y_true_k0"], c_data["y_pred_k0"], "A. k = 0 (Open-Set Discovery)"),
+                (axes[1], c_data["y_true_k20"], c_data["y_pred_k20"], f"B. k = {max(k_vals)} (Few-Shot Onboarded)"),
             ]:
                 mat = np.zeros((len(true_classes), len(pred_classes)), dtype=float)
                 for r_i, tc in enumerate(true_classes):
@@ -311,20 +355,22 @@ def generate_figures(
                     mat,
                     annot=True,
                     fmt=".2f",
-                    cmap="Blues",
+                    cmap="YlGnBu",
                     vmin=0.0,
                     vmax=1.0,
                     xticklabels=p_labels,
                     yticklabels=t_labels,
                     cbar=False,
+                    linewidths=0.5,
+                    linecolor="white",
                     ax=ax,
                 )
                 ax.set_xlabel("Predicted Class")
                 ax.set_ylabel("True Class")
-                ax.set_title(title, fontweight="bold")
+                ax.set_title(title, fontweight="bold", pad=8)
             fig.tight_layout()
-            fig.savefig(figures_dir / "fig3_confusion_k0_vs_k20.png", dpi=300)
-            fig.savefig(figures_dir / "fig3_confusion_k0_vs_k20.pdf")
+            fig.savefig(figures_dir / "fig3_confusion_k0_vs_k20.png", dpi=300, bbox_inches="tight")
+            fig.savefig(figures_dir / "fig3_confusion_k0_vs_k20.pdf", bbox_inches="tight")
             plt.close(fig)
 
     # ------------------------------------------------------------------
@@ -341,25 +387,212 @@ def generate_figures(
         known_ent = ent[(yt > 0) & (yt != w_cid)]
         unseen_ent = ent[yt == w_cid]
 
-        fig, ax = plt.subplots(figsize=(7.5, 4.3), dpi=300)
+        fig, ax = plt.subplots(figsize=(8.0, 4.4), dpi=300)
         if len(known_ent) > 1 and np.std(known_ent) > 1e-6:
-            sns.kdeplot(known_ent, fill=True, alpha=0.35, label="Known Attacks (Classes 1–3)", color="#1B4F72", ax=ax)
+            sns.kdeplot(known_ent, fill=True, alpha=0.32, linewidth=2.0, label="Known Attacks (Classes 1–3)", color="#1B4F72", ax=ax)
         elif len(known_ent) > 0:
             ax.hist(known_ent, bins=15, density=True, alpha=0.4, label="Known Attacks (Classes 1–3)", color="#1B4F72")
         if len(unseen_ent) > 1 and np.std(unseen_ent) > 1e-6:
-            sns.kdeplot(unseen_ent, fill=True, alpha=0.35, label="Unseen Emerging Wave (k = 0)", color="#C0392B", ax=ax)
+            sns.kdeplot(unseen_ent, fill=True, alpha=0.32, linewidth=2.0, label="Unseen Emerging Wave (k = 0)", color="#C0392B", ax=ax)
         elif len(unseen_ent) > 0:
             ax.hist(unseen_ent, bins=15, density=True, alpha=0.4, label="Unseen Emerging Wave (k = 0)", color="#C0392B")
-        ax.axvline(eta, color="#222222", linestyle="--", linewidth=1.6, label=f"Calibrated Gate η = {eta:.2f}")
+        ax.axvspan(eta, 1.05, color="#C0392B", alpha=0.07, label="Routed to Unknown / Emerging")
+        ax.axvline(eta, color="#222222", linestyle="--", linewidth=1.8, label=f"Calibrated Gate η = {eta:.2f}")
         ax.set_xlabel("Normalized Conditional Entropy (H_norm)")
         ax.set_ylabel("Density")
-        ax.set_title("Open-Set Entropy Separation: Known Attacks vs. Unseen Wave (k = 0)", fontweight="bold")
+        ax.set_title("Open-Set Entropy Separation: Known Attacks vs. Unseen Wave (k = 0)", fontweight="bold", pad=8)
         ax.set_xlim(0.0, 1.05)
-        ax.grid(True, linestyle="--", alpha=0.35)
-        ax.legend(frameon=False)
+        ax.grid(True, linestyle="--", alpha=0.4)
+        ax.legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", fontsize=8.5)
         fig.tight_layout()
-        fig.savefig(figures_dir / "fig4_openset_entropy_dist.png", dpi=300)
-        fig.savefig(figures_dir / "fig4_openset_entropy_dist.pdf")
+        fig.savefig(figures_dir / "fig4_openset_entropy_dist.png", dpi=300, bbox_inches="tight")
+        fig.savefig(figures_dir / "fig4_openset_entropy_dist.pdf", bbox_inches="tight")
+        plt.close(fig)
+
+    # ------------------------------------------------------------------
+    # Fig 5 (NEW): 180-Day Synthetic Digital Banking Ledger & Wave Timeline
+    # ------------------------------------------------------------------
+    tl_path = preds_dir / "ledger_timeline.csv"
+    if tl_path.exists():
+        tl = pd.read_csv(tl_path)
+        fig, axes = plt.subplots(2, 1, figsize=(11.5, 5.8), dpi=300, sharex=True, gridspec_kw={"height_ratios": [1.1, 1.0]})
+
+        # Top panel: Daily transaction volume + regime shading
+        ax0 = axes[0]
+        ax0.plot(tl["day_index"], tl["total_txns"], color="#1B4F72", linewidth=1.5, label="Total Daily Transactions")
+        ax0.fill_between(tl["day_index"], tl["total_txns"], color="#2E86C1", alpha=0.15)
+        ax0.axvspan(1, 75, color="#D5DBDB", alpha=0.22, label="Base Train (Days 1–75)")
+        ax0.axvspan(76, 90, color="#F9E79F", alpha=0.30, label="Val / Calib (Days 76–90)")
+        for onset, lbl in [(91, "Wave 1 Onset (D91)"), (121, "Wave 2 Onset (D121)"), (151, "Wave 3 Onset (D151)")]:
+            ax0.axvline(onset, color="#C0392B", linestyle="--", linewidth=1.2)
+            ax0.text(onset + 1.2, ax0.get_ylim()[1] * 0.92, lbl, fontsize=8, color="#922B21", fontweight="bold")
+        ax0.set_ylabel("Daily Transactions")
+        ax0.set_title("180-Day Multi-Channel Digital Banking Ledger & Emerging Threat Waves", fontweight="bold", pad=8)
+        ax0.grid(True, linestyle="--", alpha=0.35)
+        ax0.legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", loc="lower left", ncol=3, fontsize=8)
+
+        # Bottom panel: Daily attack volume by known vs 3 emerging waves
+        ax1 = axes[1]
+        ax1.bar(tl["day_index"], tl["known_attacks"], color="#7F8C8D", alpha=0.55, label="Known Attacks (Classes 1–3)")
+        b1 = tl["known_attacks"]
+        ax1.bar(tl["day_index"], tl["wave1_txns"], bottom=b1, color="#C0392B", label="Wave 1: MFS Layering (Class 4)")
+        b2 = b1 + tl["wave1_txns"]
+        ax1.bar(tl["day_index"], tl["wave2_txns"], bottom=b2, color="#D68910", label="Wave 2: Threshold Probe (Class 5)")
+        b3 = b2 + tl["wave2_txns"]
+        ax1.bar(tl["day_index"], tl["wave3_txns"], bottom=b3, color="#6C3483", label="Wave 3: Dormant Drain (Class 6)")
+        ax1.set_xlabel("Simulation Day Index (Days 1–180)")
+        ax1.set_ylabel("Daily Attack Events")
+        ax1.grid(True, axis="y", linestyle="--", alpha=0.35)
+        ax1.legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", loc="upper left", ncol=2, fontsize=8)
+
+        fig.tight_layout()
+        fig.savefig(figures_dir / "fig5_ledger_wave_timeline.png", dpi=300, bbox_inches="tight")
+        fig.savefig(figures_dir / "fig5_ledger_wave_timeline.pdf", bbox_inches="tight")
+        plt.close(fig)
+
+    # ------------------------------------------------------------------
+    # Fig 6 (NEW): Zoomed Low-FPR ROC (0%–2% FPR) & Precision-Recall Curves
+    # ------------------------------------------------------------------
+    roc_path = preds_dir / "roc_pr_k10.npz"
+    if roc_path.exists():
+        r_data = np.load(roc_path)
+        y_bin = r_data["y_bin"]
+        k_roc = int(r_data["k_target"][0])
+
+        fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.6), dpi=300)
+        for m in models_present:
+            key = f"score__{m}"
+            if key not in r_data:
+                continue
+            sc = r_data[key]
+            fpr, tpr, rec, prec = _compute_roc_pr_curves(y_bin, sc)
+            ap = pr_auc_binary(y_bin, sc)
+            color = PALETTE.get(m, "#333333")
+            lw = 2.4 if m.startswith("TabPFN") else 1.7
+            ls = "--" if m == "TabPFN-3.5-Fast" else "-"
+
+            # Zoomed ROC 0% - 2.0% FPR
+            axes[0].plot(fpr * 100.0, tpr * 100.0, color=color, linewidth=lw, linestyle=ls, label=m)
+            # Precision-Recall
+            axes[1].plot(rec * 100.0, prec * 100.0, color=color, linewidth=lw, linestyle=ls, label=f"{m} (AP={ap:.3f})")
+
+        axes[0].axvline(0.5, color="#333333", linestyle=":", linewidth=1.3, label="0.5% FPR Target")
+        axes[0].axvline(1.0, color="#777777", linestyle="--", linewidth=1.3, label="1.0% FPR Target")
+        axes[0].set_xlim(0.0, 2.0)
+        axes[0].set_ylim(0.0, 102.0)
+        axes[0].set_xlabel("False Positive Rate (%) — Zoomed Banking Regime")
+        axes[0].set_ylabel("True Positive Rate / Recall (%)")
+        axes[0].set_title(f"A. Low-FPR Operating-Point ROC (Wave 1, k = {k_roc})", fontweight="bold", pad=8)
+        axes[0].grid(True, linestyle="--", alpha=0.4)
+        axes[0].legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", loc="lower right", fontsize=8)
+
+        axes[1].set_xlim(0.0, 102.0)
+        axes[1].set_ylim(0.0, 102.0)
+        axes[1].set_xlabel("Recall (%)")
+        axes[1].set_ylabel("Precision (%)")
+        axes[1].set_title(f"B. Precision–Recall Trade-Off (Wave 1, k = {k_roc})", fontweight="bold", pad=8)
+        axes[1].grid(True, linestyle="--", alpha=0.4)
+        axes[1].legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", loc="lower left", fontsize=8)
+
+        fig.tight_layout()
+        fig.savefig(figures_dir / "fig6_low_fpr_roc_pr.png", dpi=300, bbox_inches="tight")
+        fig.savefig(figures_dir / "fig6_low_fpr_roc_pr.pdf", bbox_inches="tight")
+        plt.close(fig)
+
+    # ------------------------------------------------------------------
+    # Fig 7 (NEW): Context-Matched Ablation & Known-Attack Retention Strip
+    # ------------------------------------------------------------------
+    fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.6), dpi=300)
+
+    # Panel A: Full-History vs Context-Matched GBDT vs TabPFN-3.5 at k=max
+    k_abl = 10 if 10 in k_vals else max(k_vals)
+    sub_abl = bench_df[bench_df["k"] == k_abl]
+    bar_labels, bar_vals, bar_colors = [], [], []
+    if "TabPFN-3.5" in sub_abl["model"].unique():
+        bar_labels.append("TabPFN-3.5\n(8k ctx)")
+        bar_vals.append(float(sub_abl[sub_abl["model"] == "TabPFN-3.5"]["macro_f1_attacks"].mean()))
+        bar_colors.append(PALETTE["TabPFN-3.5"])
+    for m in ["XGBoost", "LightGBM", "CatBoost"]:
+        fh = sub_abl[(sub_abl["model"] == m) & (sub_abl["regime"] == "full_history")]
+        if len(fh) > 0:
+            bar_labels.append(f"{m}\n(Full)")
+            bar_vals.append(float(fh["macro_f1_attacks"].mean()))
+            bar_colors.append(PALETTE[m])
+        cm = sub_abl[(sub_abl["model"] == m) & (sub_abl["regime"] == "context_matched")]
+        if len(cm) > 0:
+            bar_labels.append(f"{m}\n(8k ctx)")
+            bar_vals.append(float(cm["macro_f1_attacks"].mean()))
+            bar_colors.append("#95A5A6")
+
+    x_a = np.arange(len(bar_labels))
+    bars_a = axes[0].bar(x_a, bar_vals, color=bar_colors, width=0.62, edgecolor="white")
+    for b, v in zip(bars_a, bar_vals):
+        if not np.isnan(v):
+            axes[0].text(b.get_x() + b.get_width() / 2.0, v + 0.015, f"{v:.3f}", ha="center", va="bottom", fontsize=8)
+    axes[0].set_xticks(x_a)
+    axes[0].set_xticklabels(bar_labels, fontsize=8.5)
+    axes[0].set_ylim(0.0, 1.08)
+    axes[0].set_ylabel("Attack-Only Macro-F1")
+    axes[0].set_title(f"A. Architecture vs. Context-Size Ablation (k = {k_abl})", fontweight="bold", pad=8)
+    axes[0].grid(True, axis="y", linestyle="--", alpha=0.4)
+
+    # Panel B: Known-Attack Retention (Delta Macro-F1) at k=max
+    sub_ret = primary[primary["k"] == max(k_vals)]
+    ret_vals = [float(sub_ret[sub_ret["model"] == m]["known_retention_delta_f1"].mean()) for m in models_present]
+    y_pos = np.arange(len(models_present))
+    axes[1].barh(y_pos, ret_vals, color=[PALETTE.get(m, "#555555") for m in models_present], height=0.55)
+    axes[1].axvline(0.0, color="#222222", linestyle="--", linewidth=1.4)
+    for i, v in enumerate(ret_vals):
+        if not np.isnan(v):
+            ha = "left" if v >= 0 else "right"
+            pad = 0.002 if v >= 0 else -0.002
+            axes[1].text(v + pad, i, f"{v:+.4f}", va="center", ha=ha, fontsize=8.5)
+    axes[1].set_yticks(y_pos)
+    axes[1].set_yticklabels(models_present)
+    axes[1].invert_yaxis()
+    axes[1].set_xlabel("Known-Attack Retention (Δ Macro-F1 vs. k = 0)")
+    axes[1].set_title(f"B. Zero-Forgetting Audit After Onboarding (k = {max(k_vals)})", fontweight="bold", pad=8)
+    axes[1].grid(True, axis="x", linestyle="--", alpha=0.4)
+
+    fig.tight_layout()
+    fig.savefig(figures_dir / "fig7_ablation_and_retention.png", dpi=300, bbox_inches="tight")
+    fig.savefig(figures_dir / "fig7_ablation_and_retention.pdf", bbox_inches="tight")
+    plt.close(fig)
+
+    # ------------------------------------------------------------------
+    # Fig 8 (NEW): Accuracy vs. T4 GPU Latency Pareto Frontier
+    # ------------------------------------------------------------------
+    if len(lat_df) > 0:
+        sub_kmax = primary[primary["k"] == max(k_vals)]
+        fig, ax = plt.subplots(figsize=(8.6, 4.8), dpi=300)
+        for m in models_present:
+            l_row = lat_df[lat_df["model"] == m]
+            m_row = sub_kmax[sub_kmax["model"] == m]
+            if len(l_row) == 0 or len(m_row) == 0:
+                continue
+            lat_ms = float(l_row["median_ms_per_1k"].iloc[0])
+            tps = float(l_row["tier2_effective_tps"].iloc[0])
+            f1 = float(m_row["macro_f1_attacks"].mean())
+            color = PALETTE.get(m, "#333333")
+            size = np.clip(np.sqrt(max(tps, 100.0)) * 3.5, 90.0, 520.0)
+            ax.scatter(lat_ms, f1, s=size, color=color, alpha=0.85, edgecolors="white", linewidth=1.4, zorder=4)
+            ax.annotate(
+                f"{m}\n({lat_ms:.1f} ms | {tps:,.0f} TPS)",
+                xy=(lat_ms, f1),
+                xytext=(8, 6),
+                textcoords="offset points",
+                fontsize=8.2,
+                fontweight="bold" if m.startswith("TabPFN") else "normal",
+                color=color,
+            )
+        ax.set_xscale("log")
+        ax.set_xlabel("Median Inference Latency (ms per 1,000 Transactions, log scale)")
+        ax.set_ylabel(f"Attack-Only Macro-F1 (k = {max(k_vals)})")
+        ax.set_title("Speed–Accuracy Pareto Frontier & Tier-1→Tier-2 Effective Throughput", fontweight="bold", pad=10)
+        ax.grid(True, which="both", linestyle="--", alpha=0.35)
+        fig.tight_layout()
+        fig.savefig(figures_dir / "fig8_latency_pareto.png", dpi=300, bbox_inches="tight")
+        fig.savefig(figures_dir / "fig8_latency_pareto.pdf", bbox_inches="tight")
         plt.close(fig)
 
 
@@ -378,12 +611,12 @@ def run_analysis(input_dir: Path, output_dir: Path) -> None:
     tier2_df = pd.read_csv(t2_path) if t2_path.exists() else pd.DataFrame()
 
     generate_tables(bench_df, lat_df, tier2_df, tables_dir)
-    generate_figures(bench_df, preds_dir, figures_dir)
-    print(f"Exported 4 tables (.csv/.tex) to {tables_dir} and 4 figures (.png/.pdf) to {figures_dir}")
+    generate_figures(bench_df, lat_df, preds_dir, figures_dir)
+    print(f"Exported 4 tables (.csv/.tex) to {tables_dir} and 8 figures (.png/.pdf) to {figures_dir}")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Generate paper tables and figures.")
+    parser = argparse.ArgumentParser(description="Generate paper tables and 8 figures.")
     parser.add_argument("--input-dir", type=Path, default=Path("results"))
     parser.add_argument("--output-dir", type=Path, default=Path("results"))
     args = parser.parse_args()
