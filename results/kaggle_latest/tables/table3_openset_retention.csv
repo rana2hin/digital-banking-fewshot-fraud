@@ -1,0 +1,6 @@
+Model,Unknown Discovery Rate @ k=0 (%),Open-Set Entropy AUROC @ k=0,Known Retention Delta F1 (k=20)
+TabPFN-3.5,66.0 ± 18.3,0.860 ± 0.193,0.0266 ± 0.0335
+TabPFN-3.5-Fast,69.3 ± 22.2,0.858 ± 0.191,-0.0082 ± 0.0262
+XGBoost,60.4 ± 15.9,0.989 ± 0.016,0.0017 ± 0.0085
+LightGBM,70.9 ± 18.8,0.989 ± 0.017,0.0219 ± 0.0236
+CatBoost,49.7 ± 14.0,0.985 ± 0.019,-0.0121 ± 0.0497

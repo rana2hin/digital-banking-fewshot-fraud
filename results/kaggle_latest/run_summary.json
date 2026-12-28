@@ -1,0 +1,12 @@
+{
+  "project": "open_set_fewshot_banking_fraud",
+  "fast_smoke": true,
+  "mock_models": false,
+  "tier1_gated_tabpfn": true,
+  "tier1_forward_fraction": 0.15,
+  "gpu_count": 2,
+  "parallel_workers": 2,
+  "total_runs": 45,
+  "elapsed_seconds": 162.2,
+  "data_path": "/kaggle/input/digital-banking-fewshot-synthetic-ledger/digital_banking_ledger.parquet"
+}

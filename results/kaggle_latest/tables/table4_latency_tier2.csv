@@ -1,0 +1,6 @@
+Model,Hardware,p50 (ms/1k),p95 (ms/1k),Tier-2 Eff. TPS,Tier-2 Recall Retention (%)
+TabPFN-3.5,T4_GPU,189.6,189.7,"35,155",100.0 ± 0.0
+TabPFN-3.5-Fast,T4_GPU,76.8,79.2,"86,751",100.0 ± 0.0
+XGBoost,T4_GPU,4.1,4.2,"1,634,240",95.2 ± 4.7
+LightGBM,T4_GPU,74.1,74.8,"89,928",95.5 ± 4.1
+CatBoost,T4_GPU,11.3,11.3,"590,215",95.4 ± 4.5
