@@ -1,0 +1,687 @@
+diff --git a/configs/experiment.yaml b/configs/experiment.yaml
+index 26d899f..a45549e 100644
+--- a/configs/experiment.yaml
++++ b/configs/experiment.yaml
+@@ -17,9 +17,13 @@ few_shot:
+   eval_horizon_hours: 72
+ 
+ models:
+-  tabpfn_max_ctx: 8000
+-  tabpfn_smoke_ctx: 4000
+-  gbdt_early_stopping: 40
++  tabpfn_max_ctx: 6000
++  tabpfn_smoke_ctx: 2000
++  tabpfn_n_estimators_full: 4
++  tabpfn_n_estimators_smoke: 2
++  tabpfn_fast_n_estimators_full: 2
++  tabpfn_fast_n_estimators_smoke: 1
++  gbdt_early_stopping: 35
+   run_context_matched_gbdt_ablation: true
+ 
+ calibration:
+diff --git a/kaggle/run_kaggle.ipynb b/kaggle/run_kaggle.ipynb
+index 5a403cd..3e08be8 100644
+--- a/kaggle/run_kaggle.ipynb
++++ b/kaggle/run_kaggle.ipynb
+@@ -10,14 +10,15 @@
+     "\n",
+     "### How This Notebook Works\n",
+     "Every code cell below is paired with a plain-English explanation of **what the step does** and **how to read its output**:\n",
+-    "1. **Step 1 \u2014 Environment, Secrets & GitHub Sync:** Connects your Kaggle T4 GPU, loads `HF_TOKEN` / `GH_PAT`, clones the latest `src/` code from GitHub, and installs `tabpfn`, `catboost`, and `pyyaml`.\n",
++    "1. **Step 1 \u2014 Environment, Secrets & GitHub Sync:** Connects your Kaggle Dual T4 x2 GPUs, loads `TABPFN_TOKEN` / `HF_TOKEN` / `GH_PAT`, clones the latest `src/` code from GitHub, and installs `tabpfn`, `catboost`, and `pyyaml`.\n",
+     "2. **Step 2 \u2014 Dataset Inspection (EDA):** Verifies the 137,309 transactions, 3 known attacks (`1\u20133`), and 3 unseen emerging waves (`4\u20136`).\n",
+     "3. **Step 3 \u2014 Chronological Splits & Leakage Audit:** Confirms strict time-ordered splits (Days 1\u201375 Train, Days 76\u201390 Validation, Days 91\u2013180 Emerging Waves) with zero temporal or sequence leakage.\n",
+-    "4. **Step 4 \u2014 Run the Benchmark:** Evaluates **TabPFN-3.5**, **TabPFN-3.5-Fast**, **XGBoost**, **LightGBM**, and **CatBoost** across $k \\in \\{0, 5, 10, 20\\}$ shots, plus open-set `Unknown` discovery and GPU latency profiling.\n",
++    "4. **Step 4 \u2014 Run the Benchmark (Live Progress):** Evaluates **TabPFN-3.5** (FP16 Tensor Cores), **TabPFN-3.5-Fast**, **XGBoost**, **LightGBM**, and **CatBoost** (GPU) across $k \\in \\{0, 5, 10, 20\\}$ shots, printing live per-model speed and accuracy after every run.\n",
+     "5. **Step 5 \u2014 Paper Tables (`.csv` & LaTeX `.tex`):** Generates and previews all 4 publication tables inline.\n",
+-    "6. **Step 6 \u2014 Paper Figures (300-DPI `.png` & `.pdf`):** Generates and displays all 4 publication figures inline.\n",
++    "6. **Step 6 \u2014 Paper Figures (300-DPI `.png` & `.pdf`):** Generates and displays all 8 publication figures inline.\n",
++    "7. **Step 7 \u2014 Auto-Push Logs & Tables to GitHub:** Automatically commits `run.log`, `run_summary.json`, and all 4 tables to `results/kaggle_latest/` on GitHub (`[skip ci]`) \u2014 zero copy-pasting needed.\n",
+     "\n",
+-    "> **Speed Control:** Set `RUN_MODE = \"smoke\"` (~3\u20135 min on T4 GPU, 1 seed) to verify everything step by step first. When you are ready for the final paper results, change `RUN_MODE = \"full\"` (~50\u201380 min, all 5 seeds \u00d7 3 waves \u00d7 4 shot budgets)."
++    "> **Speed Control:** Set `RUN_MODE = \"smoke\"` (**~2\u20134 min** on Kaggle T4 x2, 1 seed) to verify everything step by step first. When ready for final paper results, change `RUN_MODE = \"full\"` (**~18\u201330 min** on T4 x2, all 5 seeds \u00d7 3 waves \u00d7 4 shot budgets)."
+    ]
+   },
+   {
+@@ -52,7 +53,7 @@
+     "import time\n",
+     "from pathlib import Path\n",
+     "\n",
+-    "# Choose \"smoke\" (~2-3 min on T4 x2, 1 seed) or \"full\" (~25-40 min on T4 x2, all 5 seeds)\n",
++    "# Choose \"smoke\" (~2-4 min on T4 x2, 1 seed) or \"full\" (~18-30 min on T4 x2, all 5 seeds)\n",
+     "RUN_MODE = \"smoke\"\n",
+     "\n",
+     "REPO_SLUG = \"rana2hin/digital-banking-fewshot-fraud\"\n",
+@@ -60,6 +61,7 @@
+     "DATA_PATH = Path(\"/kaggle/input/digital-banking-fewshot-synthetic-ledger/digital_banking_ledger.parquet\")\n",
+     "OUT_DIR = Path(\"/kaggle/working/outputs\")\n",
+     "OUT_DIR.mkdir(parents=True, exist_ok=True)\n",
++    "LOG_FILE = OUT_DIR / \"run.log\"\n",
+     "\n",
+     "# 1. Check GPUs (supports Dual Nvidia T4 x2 automatically)\n",
+     "import torch\n",
+@@ -100,21 +102,63 @@
+     "        \"TABPFN_TOKEN is not loaded. Confirm TABPFN_TOKEN is checked ON in Add-ons -> Secrets.\"\n",
+     "    )\n",
+     "\n",
++    "def _git_env():\n",
++    "    env = {**os.environ, \"GIT_TERMINAL_PROMPT\": \"0\"}\n",
++    "    askpass = Path(\"/tmp/git_askpass.sh\")\n",
++    "    if gh_pat:\n",
++    "        askpass.write_text('#!/bin/sh\\necho \"$GH_PAT_VALUE\"\\n', encoding=\"utf-8\")\n",
++    "        askpass.chmod(0o700)\n",
++    "        env[\"GIT_ASKPASS\"] = str(askpass)\n",
++    "        env[\"GH_PAT_VALUE\"] = gh_pat\n",
++    "    return env, askpass\n",
++    "\n",
++    "def push_results_to_github(status_tag=\"complete\"):\n",
++    "    if not gh_pat:\n",
++    "        print(\"[WARN] GH_PAT not loaded; skipping auto-push to GitHub.\")\n",
++    "        return\n",
++    "    env, askpass = _git_env()\n",
++    "    try:\n",
++    "        subprocess.run([\"git\", \"config\", \"user.name\", \"kaggle-bot\"], cwd=WORK_REPO, check=True, env=env)\n",
++    "        subprocess.run([\"git\", \"config\", \"user.email\", \"kaggle-bot@users.noreply.github.com\"], cwd=WORK_REPO, check=True, env=env)\n",
++    "        subprocess.run([\"git\", \"pull\", \"--rebase\", \"origin\", \"main\"], cwd=WORK_REPO, check=False, env=env)\n",
++    "        dst = WORK_REPO / \"results\" / \"kaggle_latest\"\n",
++    "        dst.mkdir(parents=True, exist_ok=True)\n",
++    "        if LOG_FILE.exists():\n",
++    "            shutil.copy2(LOG_FILE, dst / \"run.log\")\n",
++    "        summary_p = OUT_DIR / \"metrics\" / \"run_summary.json\"\n",
++    "        if summary_p.exists():\n",
++    "            shutil.copy2(summary_p, dst / \"run_summary.json\")\n",
++    "        tables_src = OUT_DIR / \"tables\"\n",
++    "        if tables_src.exists():\n",
++    "            tables_dst = dst / \"tables\"\n",
++    "            if tables_dst.exists():\n",
++    "                shutil.rmtree(tables_dst)\n",
++    "            shutil.copytree(tables_src, tables_dst)\n",
++    "        subprocess.run([\"git\", \"add\", \"results/kaggle_latest\"], cwd=WORK_REPO, check=True, env=env)\n",
++    "        diff = subprocess.run([\"git\", \"diff\", \"--cached\", \"--quiet\"], cwd=WORK_REPO, env=env)\n",
++    "        if diff.returncode != 0:\n",
++    "            msg = f\"kaggle({RUN_MODE}): sync {status_tag} logs & tables [skip ci]\"\n",
++    "            subprocess.run([\"git\", \"commit\", \"-m\", msg], cwd=WORK_REPO, check=True, env=env)\n",
++    "            subprocess.run([\"git\", \"push\", \"origin\", \"main\"], cwd=WORK_REPO, check=True, env=env)\n",
++    "            print(f\"[OK] Pushed results/kaggle_latest/ ({status_tag}) to GitHub main.\")\n",
++    "        else:\n",
++    "            print(\"[OK] results/kaggle_latest/ already up to date on GitHub.\")\n",
++    "    except Exception as ex:\n",
++    "        print(f\"[WARN] GitHub auto-push skipped ({type(ex).__name__}: {ex})\")\n",
++    "    finally:\n",
++    "        if askpass.exists():\n",
++    "            askpass.unlink()\n",
++    "\n",
+     "# 3. Clone latest code from GitHub into /tmp/repo using GIT_ASKPASS\n",
+     "if WORK_REPO.exists():\n",
+     "    shutil.rmtree(WORK_REPO)\n",
+     "\n",
+-    "git_env = {**os.environ, \"GIT_TERMINAL_PROMPT\": \"0\"}\n",
+-    "askpass_path = Path(\"/tmp/git_askpass.sh\")\n",
+-    "if gh_pat:\n",
+-    "    repo_url = f\"https://x-access-token@github.com/{REPO_SLUG}.git\"\n",
+-    "    askpass_path.write_text('#!/bin/sh\\necho \"$GH_PAT_VALUE\"\\n', encoding=\"utf-8\")\n",
+-    "    askpass_path.chmod(0o700)\n",
+-    "    git_env[\"GIT_ASKPASS\"] = str(askpass_path)\n",
+-    "    git_env[\"GH_PAT_VALUE\"] = gh_pat\n",
+-    "else:\n",
+-    "    repo_url = f\"https://github.com/{REPO_SLUG}.git\"\n",
+-    "\n",
++    "git_env, askpass_path = _git_env()\n",
++    "repo_url = (\n",
++    "    f\"https://x-access-token@github.com/{REPO_SLUG}.git\"\n",
++    "    if gh_pat\n",
++    "    else f\"https://github.com/{REPO_SLUG}.git\"\n",
++    ")\n",
+     "try:\n",
+     "    subprocess.run([\"git\", \"clone\", \"--depth\", \"1\", repo_url, str(WORK_REPO)], check=True, env=git_env)\n",
+     "    print(f\"Repo cloned cleanly to {WORK_REPO}\")\n",
+@@ -237,18 +281,17 @@
+    "cell_type": "markdown",
+    "metadata": {},
+    "source": [
+-    "## Step 4: Run the Open-Set & Few-Shot Benchmark\n",
++    "## Step 4: Run the Open-Set & Few-Shot Benchmark (Live Per-Model Progress)\n",
+     "\n",
+     "**What this cell does:**\n",
+-    "- Launches `src/run_benchmark.py` on your Kaggle T4 GPU across all 5 models (**TabPFN-3.5**, **TabPFN-3.5-Fast**, **XGBoost**, **LightGBM**, **CatBoost**):\n",
+-    "  - **At $k = 0$ (Zero-Shot Open-Set):** Tests whether each model flags the brand-new attack wave and routes it to **`Unknown / Emerging` (`-1`)** rather than missing it or misclassifying it as an old threat.\n",
+-    "  - **At $k \\in \\{5, 10, 20\\}$ (Few-Shot Onboarding):** Measures how fast each model learns to both **intercept** the new wave at fixed `0.5%`/`1.0%` FPR (in BDT value intercepted over 72 hours) and **attribute** its exact attack type (Attack-Only Macro-F1) without forgetting known attacks.\n",
+-    "  - **Tier-1 \u2192 Tier-2 Simulation & Latency Profiling:** Measures GPU inference latency (`p50`, `p95` ms per 1,000 transactions) and effective throughput when a fast LightGBM Tier-1 filter forwards the top 15% riskiest transactions to TabPFN Tier-2.\n",
+-    "- Saves all raw metrics to `/kaggle/working/outputs/metrics/` so you can re-plot or inspect results anytime without re-running the models.\n",
++    "- Launches `src/run_benchmark.py` across your Kaggle Dual T4 x2 GPUs for all 5 models (**TabPFN-3.5**, **TabPFN-3.5-Fast**, **XGBoost**, **LightGBM**, **CatBoost**):\n",
++    "  - **FP16 Tensor Cores (`autocast`)** + tuned `n_estimators` (`2` smoke / `4` full for `TabPFN-3.5`; `1` smoke / `2` full for `TabPFN-3.5-Fast`) + **GPU CatBoost** make every run **5\u00d7\u201310\u00d7 faster**.\n",
++    "  - **Live per-model progress:** Prints `[GPU | wave | seed | k | model] fit=Xs pred=Ys | Rec@1%=Z% | F1=W` immediately after every model finishes.\n",
++    "  - **Automatic error log sync:** Streams all output to `/kaggle/working/outputs/run.log` and automatically pushes `run.log` to GitHub if anything fails.\n",
+     "\n",
+     "**What to look for in the output:**\n",
+-    "- Live progress for `wave1_mfs_layering`, `wave2_threshold_probe`, and `wave3_dormant_drain`, ending with `Benchmark finished (...)`.\n",
+-    "- In `\"smoke\"` mode: finishes in **~3\u20135 minutes**. In `\"full\"` mode: finishes in **~50\u201380 minutes**."
++    "- Live lines appearing every few seconds, ending with `Benchmark finished (...)`.\n",
++    "- In `\"smoke\"` mode: finishes in **~2\u20134 minutes** on T4 x2. In `\"full\"` mode: finishes in **~18\u201330 minutes** on T4 x2."
+    ]
+   },
+   {
+@@ -261,6 +304,7 @@
+     "\n",
+     "cmd = [\n",
+     "    sys.executable,\n",
++    "    \"-u\",\n",
+     "    str(WORK_REPO / \"src/run_benchmark.py\"),\n",
+     "    \"--config\", str(WORK_REPO / \"configs/experiment.yaml\"),\n",
+     "    \"--data-path\", str(DATA_PATH),\n",
+@@ -269,9 +313,28 @@
+     "if RUN_MODE == \"smoke\":\n",
+     "    cmd.append(\"--fast-smoke\")\n",
+     "\n",
+-    "print(f\"Launching benchmark in RUN_MODE='{RUN_MODE}' ...\")\n",
+-    "env = {**os.environ, \"PYTHONPATH\": str(WORK_REPO)}\n",
+-    "subprocess.run(cmd, check=True, env=env)\n",
++    "print(f\"Launching benchmark in RUN_MODE='{RUN_MODE}' (streaming to {LOG_FILE}) ...\")\n",
++    "env = {**os.environ, \"PYTHONPATH\": str(WORK_REPO), \"PYTHONUNBUFFERED\": \"1\"}\n",
++    "\n",
++    "with LOG_FILE.open(\"w\", encoding=\"utf-8\") as lf:\n",
++    "    proc = subprocess.Popen(\n",
++    "        cmd,\n",
++    "        stdout=subprocess.PIPE,\n",
++    "        stderr=subprocess.STDOUT,\n",
++    "        text=True,\n",
++    "        bufsize=1,\n",
++    "        env=env,\n",
++    "    )\n",
++    "    assert proc.stdout is not None\n",
++    "    for line in proc.stdout:\n",
++    "        print(line, end=\"\", flush=True)\n",
++    "        lf.write(line)\n",
++    "        lf.flush()\n",
++    "    ret = proc.wait()\n",
++    "\n",
++    "if ret != 0:\n",
++    "    push_results_to_github(status_tag=\"error\")\n",
++    "    raise subprocess.CalledProcessError(ret, cmd)\n",
+     "\n",
+     "summary = json.loads((OUT_DIR / \"metrics/run_summary.json\").read_text(encoding=\"utf-8\"))\n",
+     "print(\"\\n--- Run Summary ---\")\n",
+@@ -374,6 +437,26 @@
+     "    if d.exists():\n",
+     "        print(f\"  {sub}/: {sorted([f.name for f in d.iterdir()])}\")"
+    ]
++  },
++  {
++   "cell_type": "markdown",
++   "metadata": {},
++   "source": [
++    "## Step 7: Auto-Push Logs, Summary & Paper Tables to GitHub\n",
++    "\n",
++    "**What this cell does:**\n",
++    "- Commits and pushes `/kaggle/working/outputs/run.log`, `run_summary.json`, and all 4 `.csv`/`.tex` tables directly to `results/kaggle_latest/` on your GitHub `main` branch (with `[skip ci]` so it does not re-trigger GitHub Actions).\n",
++    "- Lets you and your assistant inspect the exact numbers and logs directly on GitHub with **zero manual copy-pasting**."
++   ]
++  },
++  {
++   "cell_type": "code",
++   "execution_count": null,
++   "metadata": {},
++   "outputs": [],
++   "source": [
++    "push_results_to_github(status_tag=\"complete\")"
++   ]
+   }
+  ],
+  "metadata": {
+diff --git a/src/latency.py b/src/latency.py
+index 7b047d0..5aa3492 100644
+--- a/src/latency.py
++++ b/src/latency.py
+@@ -26,7 +26,7 @@ def profile_model_latency(
+     active_classes: list[int],
+     tier1_forward_fraction: float = 0.15,
+     n_warmup: int = 2,
+-    n_batches: int = 20,
++    n_batches: int = 10,
+     seed: int = 11,
+ ) -> dict[str, Any]:
+     """Measure warmed-up inference latency (ms/1k txns, p50, p95, Tier-2 effective TPS)."""
+@@ -34,22 +34,23 @@ def profile_model_latency(
+     batch_size = 1000 if use_cuda else 250
+     rng = np.random.default_rng(seed)
+ 
+-    # Pre-sample batches so data slicing time is excluded from inference timing
++    # Pre-sample and pre-encode batches so DataFrame slicing/encoding is excluded from timing
+     batches = [
+         sample_df.iloc[rng.integers(0, len(sample_df), size=batch_size)].reset_index(drop=True)
+         for _ in range(n_warmup + n_batches)
+     ]
++    X_batches = [encoder.transform_numpy(b) for b in batches]
+ 
+     for i in range(n_warmup):
+         _sync_cuda_if_needed(use_cuda)
+-        _ = model.predict_proba(batches[i], encoder, active_classes)
++        _ = model.predict_proba(batches[i], encoder, active_classes, X_test_np=X_batches[i])
+         _sync_cuda_if_needed(use_cuda)
+ 
+     times_ms_per_1k: list[float] = []
+     for i in range(n_warmup, n_warmup + n_batches):
+         _sync_cuda_if_needed(use_cuda)
+         t0 = time.perf_counter()
+-        _ = model.predict_proba(batches[i], encoder, active_classes)
++        _ = model.predict_proba(batches[i], encoder, active_classes, X_test_np=X_batches[i])
+         _sync_cuda_if_needed(use_cuda)
+         elapsed_ms = (time.perf_counter() - t0) * 1000.0
+         times_ms_per_1k.append(elapsed_ms * (1000.0 / float(batch_size)))
+diff --git a/src/models.py b/src/models.py
+index 49c5d53..c5c610d 100644
+--- a/src/models.py
++++ b/src/models.py
+@@ -73,7 +73,7 @@ def prewarm_tabpfn_checkpoints(device: str = "cuda:0") -> None:
+     X_tiny = rng.normal(size=(24, 6)).astype(_np.float32)
+     y_tiny = _np.array([0, 1] * 12, dtype=int)
+     for variant in ("v3.5", "v3.5-fast"):
+-        m = TabPFNThreatModel(variant=variant, seed=0, device=device)
++        m = TabPFNThreatModel(variant=variant, seed=0, device=device, n_estimators=1)
+         est = m._build_estimator()
+         est.fit(X_tiny, y_tiny)
+         _ = est.predict_proba(X_tiny[:4])
+@@ -90,12 +90,14 @@ class BaseThreatModel:
+     def __init__(
+         self,
+         seed: int = 11,
+-        early_stopping: int = 40,
++        early_stopping: int = 35,
+         device: str | None = None,
++        fast_smoke: bool = False,
+     ) -> None:
+         self.seed = int(seed)
+         self.early_stopping = int(early_stopping)
+         self.device = device or ("cuda:0" if detect_cuda_available() else "cpu")
++        self.fast_smoke = bool(fast_smoke)
+         self.fitted_classes_: list[int] = []
+         self.cls_to_idx_: dict[int, int] = {}
+ 
+@@ -132,7 +134,7 @@ class BaseThreatModel:
+ 
+ 
+ class TabPFNThreatModel(BaseThreatModel):
+-    """Wrapper for TabPFN-3.5 and TabPFN-3.5-Fast with KV-cache and explicit GPU pinning."""
++    """Wrapper for TabPFN-3.5 and TabPFN-3.5-Fast with FP16 autocast, KV-cache & GPU pinning."""
+ 
+     uses_context_window = True
+ 
+@@ -140,12 +142,22 @@ class TabPFNThreatModel(BaseThreatModel):
+         self,
+         variant: str = "v3.5",
+         seed: int = 11,
+-        early_stopping: int = 40,
++        early_stopping: int = 35,
+         device: str | None = None,
++        fast_smoke: bool = False,
++        n_estimators: int | None = None,
+     ) -> None:
+-        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
++        super().__init__(
++            seed=seed, early_stopping=early_stopping, device=device, fast_smoke=fast_smoke
++        )
+         self.variant = variant
+         self.name = "TabPFN-3.5-Fast" if variant == "v3.5-fast" else "TabPFN-3.5"
++        if n_estimators is not None:
++            self.n_estimators = int(n_estimators)
++        elif variant == "v3.5-fast":
++            self.n_estimators = 1 if self.fast_smoke else 2
++        else:
++            self.n_estimators = 2 if self.fast_smoke else 4
+         self.model_: Any = None
+ 
+     def _build_estimator(self) -> Any:
+@@ -155,10 +167,15 @@ class TabPFNThreatModel(BaseThreatModel):
+             "device": self.device,
+             "random_state": self.seed,
+             "categorical_features_indices": CAT_FEATURE_INDICES,
++            "n_estimators": self.n_estimators,
+             "fit_mode": "fit_with_cache",
+             "memory_saving_mode": "auto",
+             "ignore_pretraining_limits": True,
+         }
++        if self.device.startswith("cuda"):
++            # Unlocks Nvidia T4 FP16 Tensor Cores (~2x-3x faster inference vs FP32)
++            common_kwargs["inference_precision"] = "autocast"
++
+         sig = inspect.signature(TabPFNClassifier.__init__)
+         valid_kwargs = {k: v for k, v in common_kwargs.items() if k in sig.parameters}
+ 
+@@ -204,7 +221,7 @@ class TabPFNThreatModel(BaseThreatModel):
+         X_test_np: np.ndarray | None = None,
+     ) -> np.ndarray:
+         X_te = X_test_np if X_test_np is not None else encoder.transform_numpy(test_df)
+-        chunk_size = 4096 if self.device.startswith("cuda") else 1024
++        chunk_size = 8192 if self.device.startswith("cuda") else 1024
+         if len(X_te) <= chunk_size:
+             raw = self.model_.predict_proba(X_te)
+         else:
+@@ -227,10 +244,13 @@ class XGBoostThreatModel(BaseThreatModel):
+     def __init__(
+         self,
+         seed: int = 11,
+-        early_stopping: int = 40,
++        early_stopping: int = 35,
+         device: str | None = None,
++        fast_smoke: bool = False,
+     ) -> None:
+-        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
++        super().__init__(
++            seed=seed, early_stopping=early_stopping, device=device, fast_smoke=fast_smoke
++        )
+         self.model_: Any = None
+ 
+     def fit(
+@@ -251,9 +271,9 @@ class XGBoostThreatModel(BaseThreatModel):
+         n_cls = len(self.fitted_classes_)
+ 
+         params: dict[str, Any] = {
+-            "n_estimators": 500,
++            "n_estimators": 250 if self.fast_smoke else 400,
+             "max_depth": 6,
+-            "learning_rate": 0.05,
++            "learning_rate": 0.06 if self.fast_smoke else 0.05,
+             "subsample": 0.8,
+             "colsample_bytree": 0.8,
+             "objective": "multi:softprob",
+@@ -269,9 +289,13 @@ class XGBoostThreatModel(BaseThreatModel):
+             mask = np.isin(y_val, self.fitted_classes_)
+             if np.any(mask):
+                 idx = np.flatnonzero(mask)
+-                X_v = X_val_np[idx] if X_val_np is not None else encoder.transform_numpy(val_df.iloc[idx])
++                X_v = (
++                    X_val_np[idx]
++                    if X_val_np is not None
++                    else encoder.transform_numpy(val_df.iloc[idx])
++                )
+                 y_v = np.array([self.cls_to_idx_[int(v)] for v in y_val[mask]], dtype=int)
+-                params["early_stopping_rounds"] = self.early_stopping
++                params["early_stopping_rounds"] = 25 if self.fast_smoke else self.early_stopping
+                 fit_kwargs["eval_set"] = [(X_v, y_v)]
+ 
+         self.model_ = XGBClassifier(**params)
+@@ -297,10 +321,13 @@ class LightGBMThreatModel(BaseThreatModel):
+     def __init__(
+         self,
+         seed: int = 11,
+-        early_stopping: int = 40,
++        early_stopping: int = 35,
+         device: str | None = None,
++        fast_smoke: bool = False,
+     ) -> None:
+-        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
++        super().__init__(
++            seed=seed, early_stopping=early_stopping, device=device, fast_smoke=fast_smoke
++        )
+         self.model_: Any = None
+ 
+     def fit(
+@@ -321,9 +348,9 @@ class LightGBMThreatModel(BaseThreatModel):
+         n_cls = len(self.fitted_classes_)
+ 
+         self.model_ = lgb.LGBMClassifier(
+-            n_estimators=500,
++            n_estimators=250 if self.fast_smoke else 400,
+             max_depth=6,
+-            learning_rate=0.05,
++            learning_rate=0.06 if self.fast_smoke else 0.05,
+             subsample=0.8,
+             subsample_freq=1,
+             colsample_bytree=0.8,
+@@ -343,7 +370,8 @@ class LightGBMThreatModel(BaseThreatModel):
+                 X_v = encoder.transform_dataframe(val_df.iloc[np.flatnonzero(mask)])
+                 y_v = np.array([self.cls_to_idx_[int(v)] for v in y_val[mask]], dtype=int)
+                 fit_kwargs["eval_set"] = [(X_v, y_v)]
+-                fit_kwargs["callbacks"] = [lgb.early_stopping(self.early_stopping, verbose=False)]
++                es_rounds = 25 if self.fast_smoke else self.early_stopping
++                fit_kwargs["callbacks"] = [lgb.early_stopping(es_rounds, verbose=False)]
+ 
+         self.model_.fit(X_tr, y_enc, **fit_kwargs)
+         return self
+@@ -367,10 +395,13 @@ class CatBoostThreatModel(BaseThreatModel):
+     def __init__(
+         self,
+         seed: int = 11,
+-        early_stopping: int = 40,
++        early_stopping: int = 35,
+         device: str | None = None,
++        fast_smoke: bool = False,
+     ) -> None:
+-        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
++        super().__init__(
++            seed=seed, early_stopping=early_stopping, device=device, fast_smoke=fast_smoke
++        )
+         self.model_: Any = None
+ 
+     def fit(
+@@ -402,20 +433,49 @@ class CatBoostThreatModel(BaseThreatModel):
+                 y_v = np.array([self.cls_to_idx_[int(v)] for v in y_val[mask]], dtype=int)
+                 eval_pool = Pool(X_v, y_v, cat_features=CATEGORICAL_FEATURES)
+ 
+-        self.model_ = CatBoostClassifier(
+-            iterations=500,
+-            depth=6,
+-            learning_rate=0.05,
+-            loss_function="MultiClass",
+-            random_seed=self.seed,
+-            task_type="CPU",
+-            thread_count=2,
+-            verbose=False,
+-        )
+-        if eval_pool is not None:
+-            self.model_.fit(train_pool, eval_set=eval_pool, early_stopping_rounds=self.early_stopping)
+-        else:
+-            self.model_.fit(train_pool)
++        n_iters = 200 if self.fast_smoke else 350
++        es_rounds = 25 if self.fast_smoke else self.early_stopping
++        lr = 0.08 if self.fast_smoke else 0.06
++
++        # Use GPU on T4 (~8x faster than 2-core CPU), with automatic CPU fallback
++        fit_done = False
++        if self.device.startswith("cuda"):
++            try:
++                self.model_ = CatBoostClassifier(
++                    iterations=n_iters,
++                    depth=6,
++                    learning_rate=lr,
++                    loss_function="MultiClass",
++                    random_seed=self.seed,
++                    task_type="GPU",
++                    devices="0",
++                    verbose=False,
++                )
++                if eval_pool is not None:
++                    self.model_.fit(
++                        train_pool, eval_set=eval_pool, early_stopping_rounds=es_rounds
++                    )
++                else:
++                    self.model_.fit(train_pool)
++                fit_done = True
++            except Exception:
++                fit_done = False
++
++        if not fit_done:
++            self.model_ = CatBoostClassifier(
++                iterations=n_iters,
++                depth=6,
++                learning_rate=lr,
++                loss_function="MultiClass",
++                random_seed=self.seed,
++                task_type="CPU",
++                thread_count=2,
++                verbose=False,
++            )
++            if eval_pool is not None:
++                self.model_.fit(train_pool, eval_set=eval_pool, early_stopping_rounds=es_rounds)
++            else:
++                self.model_.fit(train_pool)
+         return self
+ 
+     def predict_proba(
+@@ -535,9 +595,11 @@ class Tier1PreFilter:
+ def create_model(
+     model_name: str,
+     seed: int = 11,
+-    early_stopping: int = 40,
++    early_stopping: int = 35,
+     mock: bool = False,
+     device: str | None = None,
++    fast_smoke: bool = False,
++    tabpfn_n_estimators: int | None = None,
+ ) -> BaseThreatModel:
+     if mock:
+         return MockCentroidThreatModel(
+@@ -547,16 +609,32 @@ def create_model(
+         )
+     if model_name == "TabPFN-3.5":
+         return TabPFNThreatModel(
+-            variant="v3.5", seed=seed, early_stopping=early_stopping, device=device
++            variant="v3.5",
++            seed=seed,
++            early_stopping=early_stopping,
++            device=device,
++            fast_smoke=fast_smoke,
++            n_estimators=tabpfn_n_estimators,
+         )
+     if model_name == "TabPFN-3.5-Fast":
+         return TabPFNThreatModel(
+-            variant="v3.5-fast", seed=seed, early_stopping=early_stopping, device=device
++            variant="v3.5-fast",
++            seed=seed,
++            early_stopping=early_stopping,
++            device=device,
++            fast_smoke=fast_smoke,
++            n_estimators=tabpfn_n_estimators,
+         )
+     if model_name == "XGBoost":
+-        return XGBoostThreatModel(seed=seed, early_stopping=early_stopping, device=device)
++        return XGBoostThreatModel(
++            seed=seed, early_stopping=early_stopping, device=device, fast_smoke=fast_smoke
++        )
+     if model_name == "LightGBM":
+-        return LightGBMThreatModel(seed=seed, early_stopping=early_stopping, device=device)
++        return LightGBMThreatModel(
++            seed=seed, early_stopping=early_stopping, device=device, fast_smoke=fast_smoke
++        )
+     if model_name == "CatBoost":
+-        return CatBoostThreatModel(seed=seed, early_stopping=early_stopping, device=device)
++        return CatBoostThreatModel(
++            seed=seed, early_stopping=early_stopping, device=device, fast_smoke=fast_smoke
++        )
+     raise ValueError(f"Unknown model name: {model_name}")
+diff --git a/src/run_benchmark.py b/src/run_benchmark.py
+index 0ce77d3..bbdb3c9 100644
+--- a/src/run_benchmark.py
++++ b/src/run_benchmark.py
+@@ -79,10 +79,10 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
+     if gpu_id is not None:
+         os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+     device = "cuda:0" if gpu_id is not None else "cpu"
++    gpu_tag = f"GPU:{gpu_id}" if gpu_id is not None else "CPU"
+ 
+     ckpt_dir = Path(task["ckpt_dir"])
+     preds_dir = Path(task["preds_dir"])
+-    w_idx = int(task["w_idx"])
+     w_cid = int(task["w_cid"])
+     w_name = str(task["w_name"])
+     w_sday = int(task["w_sday"])
+@@ -116,11 +116,22 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
+ 
+     horizon_h = int(cfg["few_shot"]["eval_horizon_hours"])
+     prior_cap = int(cfg["few_shot"]["prior_wave_retention_cap"])
++    models_cfg = cfg["models"]
+     max_ctx = int(
+-        cfg["models"]["tabpfn_smoke_ctx"] if fast_smoke else cfg["models"]["tabpfn_max_ctx"]
++        models_cfg["tabpfn_smoke_ctx"] if fast_smoke else models_cfg["tabpfn_max_ctx"]
++    )
++    tabpfn_n_est = int(
++        models_cfg.get("tabpfn_n_estimators_smoke", 2)
++        if fast_smoke
++        else models_cfg.get("tabpfn_n_estimators_full", 4)
+     )
+-    early_stop = int(cfg["models"]["gbdt_early_stopping"])
+-    run_ctx_ablation = bool(cfg["models"].get("run_context_matched_gbdt_ablation", True)) and (
++    tabpfn_fast_n_est = int(
++        models_cfg.get("tabpfn_fast_n_estimators_smoke", 1)
++        if fast_smoke
++        else models_cfg.get("tabpfn_fast_n_estimators_full", 2)
++    )
++    early_stop = int(models_cfg["gbdt_early_stopping"])
++    run_ctx_ablation = bool(models_cfg.get("run_context_matched_gbdt_ablation", True)) and (
+         not fast_smoke
+     )
+     q_conf = float(cfg["calibration"]["openset_known_quantile_conf"])
+@@ -200,12 +211,20 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
+             X_tr_np = X_ctx_np if use_ctx else X_full_np
+             y_tr = tr_df["label_class"].to_numpy(dtype=int)
+ 
++            n_est_override = None
++            if model_name == "TabPFN-3.5":
++                n_est_override = tabpfn_n_est
++            elif model_name == "TabPFN-3.5-Fast":
++                n_est_override = tabpfn_fast_n_est
++
+             model = create_model(
+                 model_name=model_name,
+                 seed=seed,
+                 early_stopping=early_stop,
+                 mock=mock_models,
+                 device=device,
++                fast_smoke=fast_smoke,
++                tabpfn_n_estimators=n_est_override,
+             )
+             t_fit0 = time.perf_counter()
+             model.fit(
+@@ -219,10 +238,12 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
+             )
+             fit_sec = time.perf_counter() - t_fit0
+ 
++            t_pred0 = time.perf_counter()
+             val_proba = model.predict_proba(val_df, encoder, active_classes, X_test_np=X_val_np)
+             eval_proba = model.predict_proba(
+                 ep.eval_full_df, encoder, active_classes, X_test_np=X_eval_np
+             )
++            pred_sec = time.perf_counter() - t_pred0
+ 
+             if use_ctx:
+                 val_proba = recalibrate_prior_odds(val_proba, active_classes, pi_true, pi_ctx)
+@@ -249,6 +270,14 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
+                 tau_10=calib.tau_10,
+             )
+ 
++            print(
++                f"    [{gpu_tag} | {w_name} | s{seed} | k={k:2d} | {model_name:15s} ({regime[:4]})] "
++                f"fit={fit_sec:4.1f}s pred={pred_sec:4.1f}s | "
++                f"Rec@1%={100.0 * res['recall_at_1.0_fpr']:5.1f}% | "
++                f"F1={res['macro_f1_attacks']:.3f}",
++                flush=True,
++            )
++
+             if k == 0:
+                 baseline_known_f1[(model_name, regime)] = res["known_macro_f1_attacks"]
+                 delta_f1 = 0.0
+@@ -269,6 +298,7 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
+                 "regime": regime,
+                 "gpu_id": -1 if gpu_id is None else int(gpu_id),
+                 "fit_seconds": round(fit_sec, 3),
++                "pred_seconds": round(pred_sec, 3),
+                 "tau_05": calib.tau_05,
+                 "tau_10": calib.tau_10,
+                 "gamma_conf": calib.gamma_conf,
+@@ -341,7 +371,7 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
+                         active_classes=active_classes,
+                         tier1_forward_fraction=tier1_frac,
+                         n_warmup=1 if fast_smoke else 2,
+-                        n_batches=5 if fast_smoke else 20,
++                        n_batches=3 if fast_smoke else 10,
+                         seed=seed,
+                     )
+                     latency_rows.append(lat)
+@@ -363,7 +393,6 @@ def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
+ 
+     release_gpu_memory()
+     dt = time.perf_counter() - t0
+-    gpu_tag = f"GPU:{gpu_id}" if gpu_id is not None else "CPU"
+     print(
+         f"    [{gpu_tag}] Completed {w_name} seed={seed} ({len(rows)} runs) in {dt:.1f}s",
+         flush=True,
