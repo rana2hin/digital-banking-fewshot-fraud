@@ -1,0 +1,1779 @@
+diff --git a/kaggle/run_kaggle.ipynb b/kaggle/run_kaggle.ipynb
+index bef6037..5a403cd 100644
+--- a/kaggle/run_kaggle.ipynb
++++ b/kaggle/run_kaggle.ipynb
+@@ -49,50 +49,58 @@
+     "import shutil\n",
+     "import subprocess\n",
+     "import sys\n",
++    "import time\n",
+     "from pathlib import Path\n",
+     "\n",
+-    "# Choose \"smoke\" (~3-5 min, 1 seed) or \"full\" (~50-80 min, all 5 seeds for paper)\n",
++    "# Choose \"smoke\" (~2-3 min on T4 x2, 1 seed) or \"full\" (~25-40 min on T4 x2, all 5 seeds)\n",
+     "RUN_MODE = \"smoke\"\n",
+     "\n",
+     "REPO_SLUG = \"rana2hin/digital-banking-fewshot-fraud\"\n",
+-    "WORK_REPO = Path(\"/kaggle/working/repo\")\n",
++    "WORK_REPO = Path(\"/tmp/repo\")  # Keep /kaggle/working/ clean (only paper outputs!)\n",
+     "DATA_PATH = Path(\"/kaggle/input/digital-banking-fewshot-synthetic-ledger/digital_banking_ledger.parquet\")\n",
+     "OUT_DIR = Path(\"/kaggle/working/outputs\")\n",
+     "OUT_DIR.mkdir(parents=True, exist_ok=True)\n",
+     "\n",
+-    "# 1. Check GPU\n",
++    "# 1. Check GPUs (supports Dual Nvidia T4 x2 automatically)\n",
+     "import torch\n",
+-    "print(f\"CUDA available: {torch.cuda.is_available()}\")\n",
+-    "if torch.cuda.is_available():\n",
+-    "    print(f\"GPU device: {torch.cuda.get_device_name(0)}\")\n",
+-    "\n",
+-    "# 2. Load Kaggle Secrets safely (TABPFN_TOKEN, HF_TOKEN, GH_PAT)\n",
+-    "tabpfn_token = None\n",
+-    "hf_token = None\n",
+-    "gh_pat = None\n",
++    "n_gpus = torch.cuda.device_count() if torch.cuda.is_available() else 0\n",
++    "print(f\"CUDA available: {torch.cuda.is_available()} | GPU count: {n_gpus}\")\n",
++    "for g in range(n_gpus):\n",
++    "    print(f\"  GPU {g}: {torch.cuda.get_device_name(g)}\")\n",
++    "\n",
++    "# 2. Load Kaggle Secrets with brief retry (TABPFN_TOKEN, HF_TOKEN, GH_PAT)\n",
++    "def _load_secret(client, label, retries=3, delay=2.0):\n",
++    "    for attempt in range(retries):\n",
++    "        try:\n",
++    "            val = client.get_secret(label)\n",
++    "            if val:\n",
++    "                return val\n",
++    "        except Exception:\n",
++    "            if attempt < retries - 1:\n",
++    "                time.sleep(delay)\n",
++    "    return None\n",
++    "\n",
++    "tabpfn_token = hf_token = gh_pat = None\n",
+     "try:\n",
+     "    from kaggle_secrets import UserSecretsClient\n",
+     "    secrets = UserSecretsClient()\n",
+-    "    try:\n",
+-    "        tabpfn_token = secrets.get_secret(\"TABPFN_TOKEN\")\n",
++    "    tabpfn_token = _load_secret(secrets, \"TABPFN_TOKEN\")\n",
++    "    hf_token = _load_secret(secrets, \"HF_TOKEN\")\n",
++    "    gh_pat = _load_secret(secrets, \"GH_PAT\")\n",
++    "    if tabpfn_token:\n",
+     "        os.environ[\"TABPFN_TOKEN\"] = tabpfn_token\n",
+-    "    except Exception as e:\n",
+-    "        print(f\"[WARN] TABPFN_TOKEN not attached ({type(e).__name__}). Add your Prior Labs key as TABPFN_TOKEN in Add-ons -> Secrets.\")\n",
+-    "    try:\n",
+-    "        hf_token = secrets.get_secret(\"HF_TOKEN\")\n",
++    "    if hf_token:\n",
+     "        os.environ[\"HF_TOKEN\"] = hf_token\n",
+-    "    except Exception:\n",
+-    "        hf_token = None\n",
+-    "    try:\n",
+-    "        gh_pat = secrets.get_secret(\"GH_PAT\")\n",
+-    "    except Exception:\n",
+-    "        gh_pat = None\n",
+     "except Exception as e:\n",
+     "    print(f\"[WARN] Kaggle Secrets service unavailable ({type(e).__name__}).\")\n",
+     "\n",
+     "print(f\"TABPFN_TOKEN loaded: {bool(tabpfn_token)} | HF_TOKEN loaded: {bool(hf_token)} | GH_PAT loaded: {bool(gh_pat)}\")\n",
++    "if not tabpfn_token:\n",
++    "    raise RuntimeError(\n",
++    "        \"TABPFN_TOKEN is not loaded. Confirm TABPFN_TOKEN is checked ON in Add-ons -> Secrets.\"\n",
++    "    )\n",
+     "\n",
+-    "# 3. Clone latest code from GitHub using GIT_ASKPASS (keeps GH_PAT out of logs)\n",
++    "# 3. Clone latest code from GitHub into /tmp/repo using GIT_ASKPASS\n",
+     "if WORK_REPO.exists():\n",
+     "    shutil.rmtree(WORK_REPO)\n",
+     "\n",
+@@ -322,14 +330,18 @@
+    "cell_type": "markdown",
+    "metadata": {},
+    "source": [
+-    "## Step 6: Display All 4 Publication Figures (300-DPI `.png` & Vector `.pdf`)\n",
++    "## Step 6: Display All 8 Publication Figures (300-DPI `.png` & Vector `.pdf`)\n",
+     "\n",
+     "**What this cell does:**\n",
+-    "- Displays all 4 publication figures inline (high-resolution `.png` previews; matching vector `.pdf` files are also saved in `/kaggle/working/outputs/figures/` for direct inclusion in LaTeX):\n",
+-    "  - **Figure 1 (`fig1_fewshot_curves`):** Binary Recall @ 1% FPR and Attack Macro-F1 vs. shot count $k$.\n",
+-    "  - **Figure 2 (`fig2_72h_value_intercepted`):** 72-hour simulated BDT fraud value intercepted across Waves 1\u20133.\n",
+-    "  - **Figure 3 (`fig3_confusion_k0_vs_k20`):** Side-by-side normalized confusion matrices showing Wave 1 routed to `Unknown` at $k = 0$ vs. accurately attributed at $k = 20$.\n",
+-    "  - **Figure 4 (`fig4_openset_entropy_dist`):** Conditional entropy density separating Known Attacks vs. Unseen Waves at $k = 0$ with the calibrated gate $\\eta$."
++    "- Displays all **8 publication-grade figures** inline (300-DPI `.png` previews; matching vector `.pdf` files are also saved in `/kaggle/working/outputs/figures/` for LaTeX):\n",
++    "  - **Figure 1 (`fig1_fewshot_curves`):** Binary Recall @ 1% FPR & Attack-Only Macro-F1 vs. shot count $k$ with \u00b11 SD bands.\n",
++    "  - **Figure 2 (`fig2_72h_value_intercepted`):** 72-hour simulated BDT fraud value intercepted across Waves 1\u20133 with direct percentage labels.\n",
++    "  - **Figure 3 (`fig3_confusion_k0_vs_k20`):** Side-by-side normalized confusion matrices ($k = 0$ Open-Set Discovery vs. $k = 20$ Few-Shot Onboarded).\n",
++    "  - **Figure 4 (`fig4_openset_entropy_dist`):** Conditional entropy density separating Known Attacks vs. Unseen Waves at $k = 0$ with calibrated gate $\\eta$.\n",
++    "  - **Figure 5 (`fig5_ledger_wave_timeline`):** 180-day multi-channel synthetic banking ledger volume & stacked emerging attack wave surges.\n",
++    "  - **Figure 6 (`fig6_low_fpr_roc_pr`):** Zoomed banking-regime ROC (`0%\u20132%` FPR) and Precision\u2013Recall trade-off curves.\n",
++    "  - **Figure 7 (`fig7_ablation_and_retention`):** Full-History vs. Context-Matched (8k) GBDT vs. TabPFN-3.5 architecture ablation & zero-forgetting audit.\n",
++    "  - **Figure 8 (`fig8_latency_pareto`):** T4 GPU Speed\u2013Accuracy Pareto frontier & Tier-1 \u2192 Tier-2 effective throughput."
+    ]
+   },
+   {
+@@ -346,6 +358,10 @@
+     "    (\"Figure 2: 72-Hour Fraud Value Intercepted Across Waves\", \"fig2_72h_value_intercepted.png\"),\n",
+     "    (\"Figure 3: Confusion Matrices (k=0 Open-Set vs. k=20 Onboarded)\", \"fig3_confusion_k0_vs_k20.png\"),\n",
+     "    (\"Figure 4: Open-Set Normalized Entropy Separation (k=0)\", \"fig4_openset_entropy_dist.png\"),\n",
++    "    (\"Figure 5: 180-Day Multi-Channel Ledger & Emerging Wave Timeline\", \"fig5_ledger_wave_timeline.png\"),\n",
++    "    (\"Figure 6: Low-FPR Operating-Point ROC (0%-2% FPR) & PR Curves\", \"fig6_low_fpr_roc_pr.png\"),\n",
++    "    (\"Figure 7: Architecture Ablation & Known-Attack Retention\", \"fig7_ablation_and_retention.png\"),\n",
++    "    (\"Figure 8: T4 GPU Speed-Accuracy Pareto Frontier\", \"fig8_latency_pareto.png\"),\n",
+     "]:\n",
+     "    p = figures_dir / fname\n",
+     "    if p.exists():\n",
+diff --git a/src/analyze_results.py b/src/analyze_results.py
+index 3b61da6..820f6e0 100644
+--- a/src/analyze_results.py
++++ b/src/analyze_results.py
+@@ -1,4 +1,4 @@
+-"""Generate 4 publication LaTeX/CSV tables and 4 300-DPI figures from benchmark results."""
++"""Generate 4 publication LaTeX/CSV tables and 8 300-DPI publication figures."""
+ 
+ from __future__ import annotations
+ 
+@@ -12,7 +12,7 @@ import numpy as np
+ import pandas as pd
+ import seaborn as sns
+ 
+-from src.metrics import paired_significance
++from src.metrics import paired_significance, pr_auc_binary
+ 
+ MODEL_ORDER = ["TabPFN-3.5", "TabPFN-3.5-Fast", "XGBoost", "LightGBM", "CatBoost"]
+ PALETTE = {
+@@ -22,6 +22,13 @@ PALETTE = {
+     "LightGBM": "#D68910",
+     "CatBoost": "#1E8449",
+ }
++MARKERS = {
++    "TabPFN-3.5": "o",
++    "TabPFN-3.5-Fast": "s",
++    "XGBoost": "^",
++    "LightGBM": "D",
++    "CatBoost": "v",
++}
+ 
+ 
+ def _fmt_mean_std(vals: pd.Series, pct: bool = False, decimals: int = 3) -> str:
+@@ -36,7 +43,6 @@ def _fmt_mean_std(vals: pd.Series, pct: bool = False, decimals: int = 3) -> str:
+ 
+ def _write_csv_and_latex(df: pd.DataFrame, out_base: Path, caption: str, label: str) -> None:
+     df.to_csv(out_base.with_suffix(".csv"), index=False)
+-    # Build clean booktabs LaTeX table without requiring jinja2
+     cols = list(df.columns)
+     col_spec = "l" + "c" * (len(cols) - 1)
+     lines = [
+@@ -59,6 +65,21 @@ def _write_csv_and_latex(df: pd.DataFrame, out_base: Path, caption: str, label:
+     out_base.with_suffix(".tex").write_text("\n".join(lines), encoding="utf-8")
+ 
+ 
++def _compute_roc_pr_curves(y_bin: np.ndarray, scores: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
++    """Pure-NumPy exact ROC (fpr, tpr) and PR (recall, precision) curves."""
++    order = np.argsort(-scores, kind="mergesort")
++    y_s = y_bin[order]
++    n_pos = max(int(np.sum(y_s == 1)), 1)
++    n_neg = max(int(len(y_s) - n_pos), 1)
++    tp = np.cumsum(y_s == 1)
++    fp = np.cumsum(y_s == 0)
++    tpr = np.concatenate([[0.0], tp / n_pos])
++    fpr = np.concatenate([[0.0], fp / n_neg])
++    prec = np.concatenate([[1.0], tp / np.maximum(tp + fp, 1)])
++    rec = tpr
++    return fpr, tpr, rec, prec
++
++
+ def generate_tables(
+     bench_df: pd.DataFrame,
+     lat_df: pd.DataFrame,
+@@ -69,9 +90,7 @@ def generate_tables(
+     models_present = [m for m in MODEL_ORDER if m in primary["model"].unique()]
+     k_vals = sorted(primary["k"].unique().tolist())
+ 
+-    # ------------------------------------------------------------------
+     # Table 1: Binary Recall @ 0.5% / 1.0% FPR, PR-AUC, 72h Value Intercepted
+-    # ------------------------------------------------------------------
+     t1_rows = []
+     for k in k_vals:
+         sub_k = primary[primary["k"] == k]
+@@ -97,9 +116,7 @@ def generate_tables(
+         "tab:binary_72h",
+     )
+ 
+-    # ------------------------------------------------------------------
+-    # Table 2: Multi-Class Attribution (Attack-only Macro-F1 & Per-Wave Recall)
+-    # ------------------------------------------------------------------
++    # Table 2: Multi-Class Attribution
+     t2_rows = []
+     k_pos = [k for k in k_vals if k > 0]
+     waves = sorted(primary["wave_name"].unique().tolist())
+@@ -126,9 +143,7 @@ def generate_tables(
+         "tab:multiclass",
+     )
+ 
+-    # ------------------------------------------------------------------
+-    # Table 3: Open-Set Novelty at k=0 & Known-Attack Retention Delta F1
+-    # ------------------------------------------------------------------
++    # Table 3: Open-Set Novelty at k=0 & Known-Attack Retention
+     t3_rows = []
+     sub_k0 = primary[primary["k"] == 0]
+     sub_kmax = primary[primary["k"] == max(k_vals)]
+@@ -154,12 +169,10 @@ def generate_tables(
+         "tab:openset_retention",
+     )
+ 
+-    # ------------------------------------------------------------------
+     # Table 4: Inference Latency & Two-Stage Tier-1 -> Tier-2 Throughput
+-    # ------------------------------------------------------------------
+     t4_rows = []
+     for m in models_present:
+-        l_sub = lat_df[lat_df["model"] == m]
++        l_sub = lat_df[lat_df["model"] == m] if len(lat_df) > 0 else pd.DataFrame()
+         t2_sub = tier2_df[tier2_df["model"] == m] if len(tier2_df) > 0 else pd.DataFrame()
+         t4_rows.append({
+             "Model": m,
+@@ -185,9 +198,7 @@ def generate_tables(
+     if "TabPFN-3.5" in models_present:
+         gbdt_sub = primary[primary["model"].isin(["XGBoost", "LightGBM", "CatBoost"])]
+         if len(gbdt_sub) > 0:
+-            best_gbdt = (
+-                gbdt_sub.groupby("model")["macro_f1_attacks"].mean().idxmax()
+-            )
++            best_gbdt = gbdt_sub.groupby("model")["macro_f1_attacks"].mean().idxmax()
+             for k in k_vals:
+                 a_df = primary[(primary["model"] == "TabPFN-3.5") & (primary["k"] == k)].sort_values(
+                     ["wave_class_id", "seed"]
+@@ -197,9 +208,7 @@ def generate_tables(
+                 )
+                 if len(a_df) == len(b_df) and len(a_df) > 0:
+                     for metric in ["recall_at_1.0_fpr", "macro_f1_attacks", "value_intercepted_72h_pct_1.0"]:
+-                        stat = paired_significance(
+-                            a_df[metric].to_numpy(), b_df[metric].to_numpy()
+-                        )
++                        stat = paired_significance(a_df[metric].to_numpy(), b_df[metric].to_numpy())
+                         sig_rows.append({
+                             "k": k,
+                             "metric": metric,
+@@ -212,14 +221,19 @@ def generate_tables(
+ 
+ def generate_figures(
+     bench_df: pd.DataFrame,
++    lat_df: pd.DataFrame,
+     preds_dir: Path,
+     figures_dir: Path,
+ ) -> None:
+     plt.rcParams.update({
+         "font.family": "DejaVu Sans",
+         "font.size": 10,
++        "axes.titlesize": 11,
++        "axes.labelsize": 10,
+         "axes.spines.top": False,
+         "axes.spines.right": False,
++        "axes.edgecolor": "#444444",
++        "grid.color": "#CCCCCC",
+     })
+ 
+     primary = bench_df[bench_df["regime"].isin(["context_8k", "full_history"])].copy()
+@@ -229,10 +243,10 @@ def generate_figures(
+     # ------------------------------------------------------------------
+     # Fig 1: 2-panel Few-Shot Curves (Binary Recall @ 1% FPR & Macro-F1)
+     # ------------------------------------------------------------------
+-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.4), dpi=300)
++    fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.6), dpi=300)
+     for ax, col, ylabel, title in [
+-        (axes[0], "recall_at_1.0_fpr", "Binary Recall @ 1.0% FPR (%)", "Binary Interception vs. Shot Budget"),
+-        (axes[1], "macro_f1_attacks", "Attack-Only Macro-F1", "Multi-Class Attribution vs. Shot Budget"),
++        (axes[0], "recall_at_1.0_fpr", "Binary Recall @ 1.0% FPR (%)", "A. Binary Interception vs. Shot Budget"),
++        (axes[1], "macro_f1_attacks", "Attack-Only Macro-F1", "B. Multi-Class Attribution vs. Shot Budget"),
+     ]:
+         mult = 100.0 if col == "recall_at_1.0_fpr" else 1.0
+         for m in models_present:
+@@ -241,21 +255,32 @@ def generate_figures(
+             means = g.mean().reindex(k_vals) * mult
+             stds = g.std().fillna(0.0).reindex(k_vals) * mult
+             color = PALETTE.get(m, "#333333")
+-            ax.plot(k_vals, means, marker="o", linewidth=2.0, label=m, color=color)
+-            ax.fill_between(k_vals, means - stds, means + stds, alpha=0.14, color=color)
++            lw = 2.6 if m.startswith("TabPFN") else 1.9
++            ls = "-" if m != "TabPFN-3.5-Fast" else "--"
++            ax.plot(
++                k_vals,
++                means,
++                marker=MARKERS.get(m, "o"),
++                linewidth=lw,
++                linestyle=ls,
++                markersize=6.5,
++                label=m,
++                color=color,
++            )
++            ax.fill_between(k_vals, means - stds, means + stds, alpha=0.13, color=color)
+         ax.set_xticks(k_vals)
+         ax.set_xlabel("Confirmed Emerging-Wave Labels (k)")
+         ax.set_ylabel(ylabel)
+-        ax.set_title(title, fontweight="bold")
+-        ax.grid(True, linestyle="--", alpha=0.35)
+-    axes[1].legend(frameon=False, loc="lower right", fontsize=8.5)
++        ax.set_title(title, fontweight="bold", pad=8)
++        ax.grid(True, linestyle="--", alpha=0.45)
++    axes[1].legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", loc="lower right", fontsize=8.5)
+     fig.tight_layout()
+-    fig.savefig(figures_dir / "fig1_fewshot_curves.png", dpi=300)
+-    fig.savefig(figures_dir / "fig1_fewshot_curves.pdf")
++    fig.savefig(figures_dir / "fig1_fewshot_curves.png", dpi=300, bbox_inches="tight")
++    fig.savefig(figures_dir / "fig1_fewshot_curves.pdf", bbox_inches="tight")
+     plt.close(fig)
+ 
+     # ------------------------------------------------------------------
+-    # Fig 2: 72-Hour Value Intercepted Across Waves 1-3 (at k=10 or max k)
++    # Fig 2: 72-Hour Value Intercepted Across Waves 1-3 (with value labels)
+     # ------------------------------------------------------------------
+     k_target = 10 if 10 in k_vals else max(k_vals)
+     sub_f2 = primary[primary["k"] == k_target]
+@@ -263,21 +288,40 @@ def generate_figures(
+     x = np.arange(len(waves))
+     width = 0.78 / max(len(models_present), 1)
+ 
+-    fig, ax = plt.subplots(figsize=(9.5, 4.5), dpi=300)
++    fig, ax = plt.subplots(figsize=(10.2, 4.7), dpi=300)
+     for i, m in enumerate(models_present):
+         vals = [
+             float(sub_f2[(sub_f2["model"] == m) & (sub_f2["wave_name"] == w)]["value_intercepted_72h_pct_1.0"].mean())
+             for w in waves
+         ]
+         offset = (i - (len(models_present) - 1) / 2.0) * width
+-        ax.bar(x + offset, vals, width=width * 0.92, label=m, color=PALETTE.get(m, "#555555"))
++        bars = ax.bar(
++            x + offset,
++            vals,
++            width=width * 0.90,
++            label=m,
++            color=PALETTE.get(m, "#555555"),
++            edgecolor="white",
++            linewidth=0.6,
++        )
++        for b, v in zip(bars, vals):
++            if not np.isnan(v):
++                ax.text(
++                    b.get_x() + b.get_width() / 2.0,
++                    v + 1.5,
++                    f"{v:.0f}%",
++                    ha="center",
++                    va="bottom",
++                    fontsize=7.5,
++                    color="#222222",
++                )
+     ax.set_xticks(x)
+-    ax.set_xticklabels([w.replace("_", "\n") for w in waves])
++    ax.set_xticklabels([w.replace("_", "\n").title() for w in waves])
+     ax.set_ylabel("72h Fraud Value Intercepted (% of BDT Exposure)")
+-    ax.set_title(f"72-Hour Simulated Fraud Value Intercepted @ 1.0% FPR (k = {k_target})", fontweight="bold")
+-    ax.set_ylim(0, 108)
+-    ax.grid(True, axis="y", linestyle="--", alpha=0.35)
+-    ax.legend(frameon=False, ncol=min(len(models_present), 5), loc="upper center", bbox_to_anchor=(0.5, -0.18))
++    ax.set_title(f"72-Hour Simulated Fraud Value Intercepted @ 1.0% FPR (k = {k_target})", fontweight="bold", pad=10)
++    ax.set_ylim(0, 112)
++    ax.grid(True, axis="y", linestyle="--", alpha=0.4)
++    ax.legend(frameon=False, ncol=min(len(models_present), 5), loc="upper center", bbox_to_anchor=(0.5, -0.17))
+     fig.tight_layout()
+     fig.savefig(figures_dir / "fig2_72h_value_intercepted.png", dpi=300, bbox_inches="tight")
+     fig.savefig(figures_dir / "fig2_72h_value_intercepted.pdf", bbox_inches="tight")
+@@ -296,10 +340,10 @@ def generate_figures(
+             t_labels = ["Legit", "ATO", "Card BIN", "APP Scam", f"Wave {w_cid-3}"]
+             p_labels = ["Legit", "ATO", "Card BIN", "APP Scam", f"Wave {w_cid-3}", "Unknown"]
+ 
+-            fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.6), dpi=300)
++            fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.7), dpi=300)
+             for ax, yt, yp, title in [
+-                (axes[0], c_data["y_true_k0"], c_data["y_pred_k0"], "k = 0 (Open-Set Discovery)"),
+-                (axes[1], c_data["y_true_k20"], c_data["y_pred_k20"], f"k = {max(k_vals)} (Few-Shot Onboarded)"),
++                (axes[0], c_data["y_true_k0"], c_data["y_pred_k0"], "A. k = 0 (Open-Set Discovery)"),
++                (axes[1], c_data["y_true_k20"], c_data["y_pred_k20"], f"B. k = {max(k_vals)} (Few-Shot Onboarded)"),
+             ]:
+                 mat = np.zeros((len(true_classes), len(pred_classes)), dtype=float)
+                 for r_i, tc in enumerate(true_classes):
+@@ -311,20 +355,22 @@ def generate_figures(
+                     mat,
+                     annot=True,
+                     fmt=".2f",
+-                    cmap="Blues",
++                    cmap="YlGnBu",
+                     vmin=0.0,
+                     vmax=1.0,
+                     xticklabels=p_labels,
+                     yticklabels=t_labels,
+                     cbar=False,
++                    linewidths=0.5,
++                    linecolor="white",
+                     ax=ax,
+                 )
+                 ax.set_xlabel("Predicted Class")
+                 ax.set_ylabel("True Class")
+-                ax.set_title(title, fontweight="bold")
++                ax.set_title(title, fontweight="bold", pad=8)
+             fig.tight_layout()
+-            fig.savefig(figures_dir / "fig3_confusion_k0_vs_k20.png", dpi=300)
+-            fig.savefig(figures_dir / "fig3_confusion_k0_vs_k20.pdf")
++            fig.savefig(figures_dir / "fig3_confusion_k0_vs_k20.png", dpi=300, bbox_inches="tight")
++            fig.savefig(figures_dir / "fig3_confusion_k0_vs_k20.pdf", bbox_inches="tight")
+             plt.close(fig)
+ 
+     # ------------------------------------------------------------------
+@@ -341,25 +387,212 @@ def generate_figures(
+         known_ent = ent[(yt > 0) & (yt != w_cid)]
+         unseen_ent = ent[yt == w_cid]
+ 
+-        fig, ax = plt.subplots(figsize=(7.5, 4.3), dpi=300)
++        fig, ax = plt.subplots(figsize=(8.0, 4.4), dpi=300)
+         if len(known_ent) > 1 and np.std(known_ent) > 1e-6:
+-            sns.kdeplot(known_ent, fill=True, alpha=0.35, label="Known Attacks (Classes 1–3)", color="#1B4F72", ax=ax)
++            sns.kdeplot(known_ent, fill=True, alpha=0.32, linewidth=2.0, label="Known Attacks (Classes 1–3)", color="#1B4F72", ax=ax)
+         elif len(known_ent) > 0:
+             ax.hist(known_ent, bins=15, density=True, alpha=0.4, label="Known Attacks (Classes 1–3)", color="#1B4F72")
+         if len(unseen_ent) > 1 and np.std(unseen_ent) > 1e-6:
+-            sns.kdeplot(unseen_ent, fill=True, alpha=0.35, label="Unseen Emerging Wave (k = 0)", color="#C0392B", ax=ax)
++            sns.kdeplot(unseen_ent, fill=True, alpha=0.32, linewidth=2.0, label="Unseen Emerging Wave (k = 0)", color="#C0392B", ax=ax)
+         elif len(unseen_ent) > 0:
+             ax.hist(unseen_ent, bins=15, density=True, alpha=0.4, label="Unseen Emerging Wave (k = 0)", color="#C0392B")
+-        ax.axvline(eta, color="#222222", linestyle="--", linewidth=1.6, label=f"Calibrated Gate η = {eta:.2f}")
++        ax.axvspan(eta, 1.05, color="#C0392B", alpha=0.07, label="Routed to Unknown / Emerging")
++        ax.axvline(eta, color="#222222", linestyle="--", linewidth=1.8, label=f"Calibrated Gate η = {eta:.2f}")
+         ax.set_xlabel("Normalized Conditional Entropy (H_norm)")
+         ax.set_ylabel("Density")
+-        ax.set_title("Open-Set Entropy Separation: Known Attacks vs. Unseen Wave (k = 0)", fontweight="bold")
++        ax.set_title("Open-Set Entropy Separation: Known Attacks vs. Unseen Wave (k = 0)", fontweight="bold", pad=8)
+         ax.set_xlim(0.0, 1.05)
+-        ax.grid(True, linestyle="--", alpha=0.35)
+-        ax.legend(frameon=False)
++        ax.grid(True, linestyle="--", alpha=0.4)
++        ax.legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", fontsize=8.5)
++        fig.tight_layout()
++        fig.savefig(figures_dir / "fig4_openset_entropy_dist.png", dpi=300, bbox_inches="tight")
++        fig.savefig(figures_dir / "fig4_openset_entropy_dist.pdf", bbox_inches="tight")
++        plt.close(fig)
++
++    # ------------------------------------------------------------------
++    # Fig 5 (NEW): 180-Day Synthetic Digital Banking Ledger & Wave Timeline
++    # ------------------------------------------------------------------
++    tl_path = preds_dir / "ledger_timeline.csv"
++    if tl_path.exists():
++        tl = pd.read_csv(tl_path)
++        fig, axes = plt.subplots(2, 1, figsize=(11.5, 5.8), dpi=300, sharex=True, gridspec_kw={"height_ratios": [1.1, 1.0]})
++
++        # Top panel: Daily transaction volume + regime shading
++        ax0 = axes[0]
++        ax0.plot(tl["day_index"], tl["total_txns"], color="#1B4F72", linewidth=1.5, label="Total Daily Transactions")
++        ax0.fill_between(tl["day_index"], tl["total_txns"], color="#2E86C1", alpha=0.15)
++        ax0.axvspan(1, 75, color="#D5DBDB", alpha=0.22, label="Base Train (Days 1–75)")
++        ax0.axvspan(76, 90, color="#F9E79F", alpha=0.30, label="Val / Calib (Days 76–90)")
++        for onset, lbl in [(91, "Wave 1 Onset (D91)"), (121, "Wave 2 Onset (D121)"), (151, "Wave 3 Onset (D151)")]:
++            ax0.axvline(onset, color="#C0392B", linestyle="--", linewidth=1.2)
++            ax0.text(onset + 1.2, ax0.get_ylim()[1] * 0.92, lbl, fontsize=8, color="#922B21", fontweight="bold")
++        ax0.set_ylabel("Daily Transactions")
++        ax0.set_title("180-Day Multi-Channel Digital Banking Ledger & Emerging Threat Waves", fontweight="bold", pad=8)
++        ax0.grid(True, linestyle="--", alpha=0.35)
++        ax0.legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", loc="lower left", ncol=3, fontsize=8)
++
++        # Bottom panel: Daily attack volume by known vs 3 emerging waves
++        ax1 = axes[1]
++        ax1.bar(tl["day_index"], tl["known_attacks"], color="#7F8C8D", alpha=0.55, label="Known Attacks (Classes 1–3)")
++        b1 = tl["known_attacks"]
++        ax1.bar(tl["day_index"], tl["wave1_txns"], bottom=b1, color="#C0392B", label="Wave 1: MFS Layering (Class 4)")
++        b2 = b1 + tl["wave1_txns"]
++        ax1.bar(tl["day_index"], tl["wave2_txns"], bottom=b2, color="#D68910", label="Wave 2: Threshold Probe (Class 5)")
++        b3 = b2 + tl["wave2_txns"]
++        ax1.bar(tl["day_index"], tl["wave3_txns"], bottom=b3, color="#6C3483", label="Wave 3: Dormant Drain (Class 6)")
++        ax1.set_xlabel("Simulation Day Index (Days 1–180)")
++        ax1.set_ylabel("Daily Attack Events")
++        ax1.grid(True, axis="y", linestyle="--", alpha=0.35)
++        ax1.legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", loc="upper left", ncol=2, fontsize=8)
++
++        fig.tight_layout()
++        fig.savefig(figures_dir / "fig5_ledger_wave_timeline.png", dpi=300, bbox_inches="tight")
++        fig.savefig(figures_dir / "fig5_ledger_wave_timeline.pdf", bbox_inches="tight")
++        plt.close(fig)
++
++    # ------------------------------------------------------------------
++    # Fig 6 (NEW): Zoomed Low-FPR ROC (0%–2% FPR) & Precision-Recall Curves
++    # ------------------------------------------------------------------
++    roc_path = preds_dir / "roc_pr_k10.npz"
++    if roc_path.exists():
++        r_data = np.load(roc_path)
++        y_bin = r_data["y_bin"]
++        k_roc = int(r_data["k_target"][0])
++
++        fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.6), dpi=300)
++        for m in models_present:
++            key = f"score__{m}"
++            if key not in r_data:
++                continue
++            sc = r_data[key]
++            fpr, tpr, rec, prec = _compute_roc_pr_curves(y_bin, sc)
++            ap = pr_auc_binary(y_bin, sc)
++            color = PALETTE.get(m, "#333333")
++            lw = 2.4 if m.startswith("TabPFN") else 1.7
++            ls = "--" if m == "TabPFN-3.5-Fast" else "-"
++
++            # Zoomed ROC 0% - 2.0% FPR
++            axes[0].plot(fpr * 100.0, tpr * 100.0, color=color, linewidth=lw, linestyle=ls, label=m)
++            # Precision-Recall
++            axes[1].plot(rec * 100.0, prec * 100.0, color=color, linewidth=lw, linestyle=ls, label=f"{m} (AP={ap:.3f})")
++
++        axes[0].axvline(0.5, color="#333333", linestyle=":", linewidth=1.3, label="0.5% FPR Target")
++        axes[0].axvline(1.0, color="#777777", linestyle="--", linewidth=1.3, label="1.0% FPR Target")
++        axes[0].set_xlim(0.0, 2.0)
++        axes[0].set_ylim(0.0, 102.0)
++        axes[0].set_xlabel("False Positive Rate (%) — Zoomed Banking Regime")
++        axes[0].set_ylabel("True Positive Rate / Recall (%)")
++        axes[0].set_title(f"A. Low-FPR Operating-Point ROC (Wave 1, k = {k_roc})", fontweight="bold", pad=8)
++        axes[0].grid(True, linestyle="--", alpha=0.4)
++        axes[0].legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", loc="lower right", fontsize=8)
++
++        axes[1].set_xlim(0.0, 102.0)
++        axes[1].set_ylim(0.0, 102.0)
++        axes[1].set_xlabel("Recall (%)")
++        axes[1].set_ylabel("Precision (%)")
++        axes[1].set_title(f"B. Precision–Recall Trade-Off (Wave 1, k = {k_roc})", fontweight="bold", pad=8)
++        axes[1].grid(True, linestyle="--", alpha=0.4)
++        axes[1].legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", loc="lower left", fontsize=8)
++
++        fig.tight_layout()
++        fig.savefig(figures_dir / "fig6_low_fpr_roc_pr.png", dpi=300, bbox_inches="tight")
++        fig.savefig(figures_dir / "fig6_low_fpr_roc_pr.pdf", bbox_inches="tight")
++        plt.close(fig)
++
++    # ------------------------------------------------------------------
++    # Fig 7 (NEW): Context-Matched Ablation & Known-Attack Retention Strip
++    # ------------------------------------------------------------------
++    fig, axes = plt.subplots(1, 2, figsize=(12.0, 4.6), dpi=300)
++
++    # Panel A: Full-History vs Context-Matched GBDT vs TabPFN-3.5 at k=max
++    k_abl = 10 if 10 in k_vals else max(k_vals)
++    sub_abl = bench_df[bench_df["k"] == k_abl]
++    bar_labels, bar_vals, bar_colors = [], [], []
++    if "TabPFN-3.5" in sub_abl["model"].unique():
++        bar_labels.append("TabPFN-3.5\n(8k ctx)")
++        bar_vals.append(float(sub_abl[sub_abl["model"] == "TabPFN-3.5"]["macro_f1_attacks"].mean()))
++        bar_colors.append(PALETTE["TabPFN-3.5"])
++    for m in ["XGBoost", "LightGBM", "CatBoost"]:
++        fh = sub_abl[(sub_abl["model"] == m) & (sub_abl["regime"] == "full_history")]
++        if len(fh) > 0:
++            bar_labels.append(f"{m}\n(Full)")
++            bar_vals.append(float(fh["macro_f1_attacks"].mean()))
++            bar_colors.append(PALETTE[m])
++        cm = sub_abl[(sub_abl["model"] == m) & (sub_abl["regime"] == "context_matched")]
++        if len(cm) > 0:
++            bar_labels.append(f"{m}\n(8k ctx)")
++            bar_vals.append(float(cm["macro_f1_attacks"].mean()))
++            bar_colors.append("#95A5A6")
++
++    x_a = np.arange(len(bar_labels))
++    bars_a = axes[0].bar(x_a, bar_vals, color=bar_colors, width=0.62, edgecolor="white")
++    for b, v in zip(bars_a, bar_vals):
++        if not np.isnan(v):
++            axes[0].text(b.get_x() + b.get_width() / 2.0, v + 0.015, f"{v:.3f}", ha="center", va="bottom", fontsize=8)
++    axes[0].set_xticks(x_a)
++    axes[0].set_xticklabels(bar_labels, fontsize=8.5)
++    axes[0].set_ylim(0.0, 1.08)
++    axes[0].set_ylabel("Attack-Only Macro-F1")
++    axes[0].set_title(f"A. Architecture vs. Context-Size Ablation (k = {k_abl})", fontweight="bold", pad=8)
++    axes[0].grid(True, axis="y", linestyle="--", alpha=0.4)
++
++    # Panel B: Known-Attack Retention (Delta Macro-F1) at k=max
++    sub_ret = primary[primary["k"] == max(k_vals)]
++    ret_vals = [float(sub_ret[sub_ret["model"] == m]["known_retention_delta_f1"].mean()) for m in models_present]
++    y_pos = np.arange(len(models_present))
++    axes[1].barh(y_pos, ret_vals, color=[PALETTE.get(m, "#555555") for m in models_present], height=0.55)
++    axes[1].axvline(0.0, color="#222222", linestyle="--", linewidth=1.4)
++    for i, v in enumerate(ret_vals):
++        if not np.isnan(v):
++            ha = "left" if v >= 0 else "right"
++            pad = 0.002 if v >= 0 else -0.002
++            axes[1].text(v + pad, i, f"{v:+.4f}", va="center", ha=ha, fontsize=8.5)
++    axes[1].set_yticks(y_pos)
++    axes[1].set_yticklabels(models_present)
++    axes[1].invert_yaxis()
++    axes[1].set_xlabel("Known-Attack Retention (Δ Macro-F1 vs. k = 0)")
++    axes[1].set_title(f"B. Zero-Forgetting Audit After Onboarding (k = {max(k_vals)})", fontweight="bold", pad=8)
++    axes[1].grid(True, axis="x", linestyle="--", alpha=0.4)
++
++    fig.tight_layout()
++    fig.savefig(figures_dir / "fig7_ablation_and_retention.png", dpi=300, bbox_inches="tight")
++    fig.savefig(figures_dir / "fig7_ablation_and_retention.pdf", bbox_inches="tight")
++    plt.close(fig)
++
++    # ------------------------------------------------------------------
++    # Fig 8 (NEW): Accuracy vs. T4 GPU Latency Pareto Frontier
++    # ------------------------------------------------------------------
++    if len(lat_df) > 0:
++        sub_kmax = primary[primary["k"] == max(k_vals)]
++        fig, ax = plt.subplots(figsize=(8.6, 4.8), dpi=300)
++        for m in models_present:
++            l_row = lat_df[lat_df["model"] == m]
++            m_row = sub_kmax[sub_kmax["model"] == m]
++            if len(l_row) == 0 or len(m_row) == 0:
++                continue
++            lat_ms = float(l_row["median_ms_per_1k"].iloc[0])
++            tps = float(l_row["tier2_effective_tps"].iloc[0])
++            f1 = float(m_row["macro_f1_attacks"].mean())
++            color = PALETTE.get(m, "#333333")
++            size = np.clip(np.sqrt(max(tps, 100.0)) * 3.5, 90.0, 520.0)
++            ax.scatter(lat_ms, f1, s=size, color=color, alpha=0.85, edgecolors="white", linewidth=1.4, zorder=4)
++            ax.annotate(
++                f"{m}\n({lat_ms:.1f} ms | {tps:,.0f} TPS)",
++                xy=(lat_ms, f1),
++                xytext=(8, 6),
++                textcoords="offset points",
++                fontsize=8.2,
++                fontweight="bold" if m.startswith("TabPFN") else "normal",
++                color=color,
++            )
++        ax.set_xscale("log")
++        ax.set_xlabel("Median Inference Latency (ms per 1,000 Transactions, log scale)")
++        ax.set_ylabel(f"Attack-Only Macro-F1 (k = {max(k_vals)})")
++        ax.set_title("Speed–Accuracy Pareto Frontier & Tier-1→Tier-2 Effective Throughput", fontweight="bold", pad=10)
++        ax.grid(True, which="both", linestyle="--", alpha=0.35)
+         fig.tight_layout()
+-        fig.savefig(figures_dir / "fig4_openset_entropy_dist.png", dpi=300)
+-        fig.savefig(figures_dir / "fig4_openset_entropy_dist.pdf")
++        fig.savefig(figures_dir / "fig8_latency_pareto.png", dpi=300, bbox_inches="tight")
++        fig.savefig(figures_dir / "fig8_latency_pareto.pdf", bbox_inches="tight")
+         plt.close(fig)
+ 
+ 
+@@ -378,12 +611,12 @@ def run_analysis(input_dir: Path, output_dir: Path) -> None:
+     tier2_df = pd.read_csv(t2_path) if t2_path.exists() else pd.DataFrame()
+ 
+     generate_tables(bench_df, lat_df, tier2_df, tables_dir)
+-    generate_figures(bench_df, preds_dir, figures_dir)
+-    print(f"Exported 4 tables (.csv/.tex) to {tables_dir} and 4 figures (.png/.pdf) to {figures_dir}")
++    generate_figures(bench_df, lat_df, preds_dir, figures_dir)
++    print(f"Exported 4 tables (.csv/.tex) to {tables_dir} and 8 figures (.png/.pdf) to {figures_dir}")
+ 
+ 
+ def main() -> None:
+-    parser = argparse.ArgumentParser(description="Generate paper tables and figures.")
++    parser = argparse.ArgumentParser(description="Generate paper tables and 8 figures.")
+     parser.add_argument("--input-dir", type=Path, default=Path("results"))
+     parser.add_argument("--output-dir", type=Path, default=Path("results"))
+     args = parser.parse_args()
+diff --git a/src/models.py b/src/models.py
+index d0f0822..49c5d53 100644
+--- a/src/models.py
++++ b/src/models.py
+@@ -2,6 +2,7 @@
+ 
+ from __future__ import annotations
+ 
++import gc
+ import inspect
+ from typing import Any
+ 
+@@ -39,13 +40,45 @@ def align_proba_matrix(
+     return out
+ 
+ 
++def detect_cuda_count() -> int:
++    try:
++        import torch
++
++        return int(torch.cuda.device_count()) if torch.cuda.is_available() else 0
++    except Exception:
++        return 0
++
++
+ def detect_cuda_available() -> bool:
++    return detect_cuda_count() > 0
++
++
++def release_gpu_memory() -> None:
++    """Aggressively free VRAM & host memory between TabPFN episodes on T4 16GB."""
++    gc.collect()
+     try:
+         import torch
+ 
+-        return bool(torch.cuda.is_available())
++        if torch.cuda.is_available():
++            torch.cuda.empty_cache()
+     except Exception:
+-        return False
++        pass
++
++
++def prewarm_tabpfn_checkpoints(device: str = "cuda:0") -> None:
++    """Download/verify TabPFN-3.5 and TabPFN-3.5-Fast weights once before spawning GPU workers."""
++    import numpy as _np
++
++    rng = _np.random.default_rng(0)
++    X_tiny = rng.normal(size=(24, 6)).astype(_np.float32)
++    y_tiny = _np.array([0, 1] * 12, dtype=int)
++    for variant in ("v3.5", "v3.5-fast"):
++        m = TabPFNThreatModel(variant=variant, seed=0, device=device)
++        est = m._build_estimator()
++        est.fit(X_tiny, y_tiny)
++        _ = est.predict_proba(X_tiny[:4])
++        del est, m
++    release_gpu_memory()
+ 
+ 
+ class BaseThreatModel:
+@@ -54,9 +87,15 @@ class BaseThreatModel:
+     name: str = "base"
+     uses_context_window: bool = False
+ 
+-    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
++    def __init__(
++        self,
++        seed: int = 11,
++        early_stopping: int = 40,
++        device: str | None = None,
++    ) -> None:
+         self.seed = int(seed)
+         self.early_stopping = int(early_stopping)
++        self.device = device or ("cuda:0" if detect_cuda_available() else "cpu")
+         self.fitted_classes_: list[int] = []
+         self.cls_to_idx_: dict[int, int] = {}
+ 
+@@ -73,6 +112,8 @@ class BaseThreatModel:
+         encoder: SafeCategoricalEncoder,
+         val_df: pd.DataFrame | None = None,
+         y_val: np.ndarray | None = None,
++        X_train_np: np.ndarray | None = None,
++        X_val_np: np.ndarray | None = None,
+     ) -> "BaseThreatModel":
+         raise NotImplementedError
+ 
+@@ -81,12 +122,17 @@ class BaseThreatModel:
+         test_df: pd.DataFrame,
+         encoder: SafeCategoricalEncoder,
+         active_classes: list[int],
++        X_test_np: np.ndarray | None = None,
+     ) -> np.ndarray:
+         raise NotImplementedError
+ 
++    def cleanup(self) -> None:
++        if hasattr(self, "model_"):
++            self.model_ = None
++
+ 
+ class TabPFNThreatModel(BaseThreatModel):
+-    """Wrapper for TabPFN-3.5 and TabPFN-3.5-Fast with KV-cache and GPU auto-detect."""
++    """Wrapper for TabPFN-3.5 and TabPFN-3.5-Fast with KV-cache and explicit GPU pinning."""
+ 
+     uses_context_window = True
+ 
+@@ -95,11 +141,11 @@ class TabPFNThreatModel(BaseThreatModel):
+         variant: str = "v3.5",
+         seed: int = 11,
+         early_stopping: int = 40,
++        device: str | None = None,
+     ) -> None:
+-        super().__init__(seed=seed, early_stopping=early_stopping)
++        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
+         self.variant = variant
+         self.name = "TabPFN-3.5-Fast" if variant == "v3.5-fast" else "TabPFN-3.5"
+-        self.device = "cuda" if detect_cuda_available() else "cpu"
+         self.model_: Any = None
+ 
+     def _build_estimator(self) -> Any:
+@@ -141,9 +187,11 @@ class TabPFNThreatModel(BaseThreatModel):
+         encoder: SafeCategoricalEncoder,
+         val_df: pd.DataFrame | None = None,
+         y_val: np.ndarray | None = None,
++        X_train_np: np.ndarray | None = None,
++        X_val_np: np.ndarray | None = None,
+     ) -> "TabPFNThreatModel":
+         y_enc = self._prepare_labels(y_train)
+-        X_tr = encoder.transform_numpy(train_df)
++        X_tr = X_train_np if X_train_np is not None else encoder.transform_numpy(train_df)
+         self.model_ = self._build_estimator()
+         self.model_.fit(X_tr, y_enc)
+         return self
+@@ -153,10 +201,10 @@ class TabPFNThreatModel(BaseThreatModel):
+         test_df: pd.DataFrame,
+         encoder: SafeCategoricalEncoder,
+         active_classes: list[int],
++        X_test_np: np.ndarray | None = None,
+     ) -> np.ndarray:
+-        X_te = encoder.transform_numpy(test_df)
+-        # Chunk very large evaluation splits to keep T4 VRAM safely below 16GB
+-        chunk_size = 4096 if self.device == "cuda" else 1024
++        X_te = X_test_np if X_test_np is not None else encoder.transform_numpy(test_df)
++        chunk_size = 4096 if self.device.startswith("cuda") else 1024
+         if len(X_te) <= chunk_size:
+             raw = self.model_.predict_proba(X_te)
+         else:
+@@ -167,13 +215,22 @@ class TabPFNThreatModel(BaseThreatModel):
+             raw = np.vstack(parts)
+         return align_proba_matrix(raw, self.fitted_classes_, active_classes)
+ 
++    def cleanup(self) -> None:
++        self.model_ = None
++        release_gpu_memory()
++
+ 
+ class XGBoostThreatModel(BaseThreatModel):
+     name = "XGBoost"
+     uses_context_window = False
+ 
+-    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
+-        super().__init__(seed=seed, early_stopping=early_stopping)
++    def __init__(
++        self,
++        seed: int = 11,
++        early_stopping: int = 40,
++        device: str | None = None,
++    ) -> None:
++        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
+         self.model_: Any = None
+ 
+     def fit(
+@@ -183,14 +240,15 @@ class XGBoostThreatModel(BaseThreatModel):
+         encoder: SafeCategoricalEncoder,
+         val_df: pd.DataFrame | None = None,
+         y_val: np.ndarray | None = None,
++        X_train_np: np.ndarray | None = None,
++        X_val_np: np.ndarray | None = None,
+     ) -> "XGBoostThreatModel":
+         from xgboost import XGBClassifier
+ 
+         y_enc = self._prepare_labels(y_train)
+-        X_tr = encoder.transform_numpy(train_df)
++        X_tr = X_train_np if X_train_np is not None else encoder.transform_numpy(train_df)
+         sample_w = compute_dampened_sample_weights(y_enc, power=0.5)
+         n_cls = len(self.fitted_classes_)
+-        device = "cuda" if detect_cuda_available() else "cpu"
+ 
+         params: dict[str, Any] = {
+             "n_estimators": 500,
+@@ -202,15 +260,16 @@ class XGBoostThreatModel(BaseThreatModel):
+             "num_class": n_cls,
+             "eval_metric": "mlogloss",
+             "tree_method": "hist",
+-            "device": device,
++            "device": self.device,
+             "random_state": self.seed,
+-            "n_jobs": -1,
++            "n_jobs": 2,
+         }
+         fit_kwargs: dict[str, Any] = {"sample_weight": sample_w, "verbose": False}
+         if val_df is not None and y_val is not None:
+             mask = np.isin(y_val, self.fitted_classes_)
+             if np.any(mask):
+-                X_v = encoder.transform_numpy(val_df.iloc[np.flatnonzero(mask)])
++                idx = np.flatnonzero(mask)
++                X_v = X_val_np[idx] if X_val_np is not None else encoder.transform_numpy(val_df.iloc[idx])
+                 y_v = np.array([self.cls_to_idx_[int(v)] for v in y_val[mask]], dtype=int)
+                 params["early_stopping_rounds"] = self.early_stopping
+                 fit_kwargs["eval_set"] = [(X_v, y_v)]
+@@ -224,8 +283,9 @@ class XGBoostThreatModel(BaseThreatModel):
+         test_df: pd.DataFrame,
+         encoder: SafeCategoricalEncoder,
+         active_classes: list[int],
++        X_test_np: np.ndarray | None = None,
+     ) -> np.ndarray:
+-        X_te = encoder.transform_numpy(test_df)
++        X_te = X_test_np if X_test_np is not None else encoder.transform_numpy(test_df)
+         raw = self.model_.predict_proba(X_te)
+         return align_proba_matrix(raw, self.fitted_classes_, active_classes)
+ 
+@@ -234,8 +294,13 @@ class LightGBMThreatModel(BaseThreatModel):
+     name = "LightGBM"
+     uses_context_window = False
+ 
+-    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
+-        super().__init__(seed=seed, early_stopping=early_stopping)
++    def __init__(
++        self,
++        seed: int = 11,
++        early_stopping: int = 40,
++        device: str | None = None,
++    ) -> None:
++        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
+         self.model_: Any = None
+ 
+     def fit(
+@@ -245,6 +310,8 @@ class LightGBMThreatModel(BaseThreatModel):
+         encoder: SafeCategoricalEncoder,
+         val_df: pd.DataFrame | None = None,
+         y_val: np.ndarray | None = None,
++        X_train_np: np.ndarray | None = None,
++        X_val_np: np.ndarray | None = None,
+     ) -> "LightGBMThreatModel":
+         import lightgbm as lgb
+ 
+@@ -263,7 +330,7 @@ class LightGBMThreatModel(BaseThreatModel):
+             objective="multiclass",
+             num_class=n_cls,
+             random_state=self.seed,
+-            n_jobs=-1,
++            n_jobs=2,
+             verbose=-1,
+         )
+         fit_kwargs: dict[str, Any] = {
+@@ -286,6 +353,7 @@ class LightGBMThreatModel(BaseThreatModel):
+         test_df: pd.DataFrame,
+         encoder: SafeCategoricalEncoder,
+         active_classes: list[int],
++        X_test_np: np.ndarray | None = None,
+     ) -> np.ndarray:
+         X_te = encoder.transform_dataframe(test_df)
+         raw = self.model_.predict_proba(X_te)
+@@ -296,8 +364,13 @@ class CatBoostThreatModel(BaseThreatModel):
+     name = "CatBoost"
+     uses_context_window = False
+ 
+-    def __init__(self, seed: int = 11, early_stopping: int = 40) -> None:
+-        super().__init__(seed=seed, early_stopping=early_stopping)
++    def __init__(
++        self,
++        seed: int = 11,
++        early_stopping: int = 40,
++        device: str | None = None,
++    ) -> None:
++        super().__init__(seed=seed, early_stopping=early_stopping, device=device)
+         self.model_: Any = None
+ 
+     def fit(
+@@ -307,11 +380,13 @@ class CatBoostThreatModel(BaseThreatModel):
+         encoder: SafeCategoricalEncoder,
+         val_df: pd.DataFrame | None = None,
+         y_val: np.ndarray | None = None,
++        X_train_np: np.ndarray | None = None,
++        X_val_np: np.ndarray | None = None,
+     ) -> "CatBoostThreatModel":
+         from catboost import CatBoostClassifier, Pool
+ 
+         y_enc = self._prepare_labels(y_train)
+-        X_tr = train_df[encoder.transform_dataframe(train_df).columns].copy()
++        X_tr = train_df[encoder.transform_dataframe(train_df.iloc[:1]).columns].copy()
+         for col in CATEGORICAL_FEATURES:
+             X_tr[col] = X_tr[col].astype(str)
+         sample_w = compute_dampened_sample_weights(y_enc, power=0.5)
+@@ -327,7 +402,6 @@ class CatBoostThreatModel(BaseThreatModel):
+                 y_v = np.array([self.cls_to_idx_[int(v)] for v in y_val[mask]], dtype=int)
+                 eval_pool = Pool(X_v, y_v, cat_features=CATEGORICAL_FEATURES)
+ 
+-        # CPU CatBoost is fast and avoids T4 GPU MultiClass edge cases with tiny k=5 classes
+         self.model_ = CatBoostClassifier(
+             iterations=500,
+             depth=6,
+@@ -335,7 +409,7 @@ class CatBoostThreatModel(BaseThreatModel):
+             loss_function="MultiClass",
+             random_seed=self.seed,
+             task_type="CPU",
+-            thread_count=-1,
++            thread_count=2,
+             verbose=False,
+         )
+         if eval_pool is not None:
+@@ -349,6 +423,7 @@ class CatBoostThreatModel(BaseThreatModel):
+         test_df: pd.DataFrame,
+         encoder: SafeCategoricalEncoder,
+         active_classes: list[int],
++        X_test_np: np.ndarray | None = None,
+     ) -> np.ndarray:
+         cols = encoder.transform_dataframe(test_df.iloc[:1]).columns
+         X_te = test_df[cols].copy()
+@@ -359,10 +434,10 @@ class CatBoostThreatModel(BaseThreatModel):
+ 
+ 
+ class MockCentroidThreatModel(BaseThreatModel):
+-    """Lightweight pure-NumPy Mahalanobis-like classifier strictly for --mock-models local CI tests."""
++    """Lightweight pure-NumPy centroid classifier strictly for --mock-models local CI tests."""
+ 
+     def __init__(self, name: str, uses_ctx: bool = False, seed: int = 11) -> None:
+-        super().__init__(seed=seed)
++        super().__init__(seed=seed, device="cpu")
+         self.name = name
+         self.uses_context_window = uses_ctx
+         self.mu_: np.ndarray | None = None
+@@ -376,16 +451,18 @@ class MockCentroidThreatModel(BaseThreatModel):
+         encoder: SafeCategoricalEncoder,
+         val_df: pd.DataFrame | None = None,
+         y_val: np.ndarray | None = None,
++        X_train_np: np.ndarray | None = None,
++        X_val_np: np.ndarray | None = None,
+     ) -> "MockCentroidThreatModel":
+         y_enc = self._prepare_labels(y_train)
+-        X = encoder.transform_numpy(train_df).astype(np.float64)
++        X = (X_train_np if X_train_np is not None else encoder.transform_numpy(train_df)).astype(
++            np.float64
++        )
+         self.mu_ = np.mean(X, axis=0)
+         self.std_ = np.std(X, axis=0) + 1e-6
+         Xs = (X - self.mu_) / self.std_
+         n_cls = len(self.fitted_classes_)
+-        self.centroids_ = np.vstack(
+-            [np.mean(Xs[y_enc == c], axis=0) for c in range(n_cls)]
+-        )
++        self.centroids_ = np.vstack([np.mean(Xs[y_enc == c], axis=0) for c in range(n_cls)])
+         return self
+ 
+     def predict_proba(
+@@ -393,8 +470,11 @@ class MockCentroidThreatModel(BaseThreatModel):
+         test_df: pd.DataFrame,
+         encoder: SafeCategoricalEncoder,
+         active_classes: list[int],
++        X_test_np: np.ndarray | None = None,
+     ) -> np.ndarray:
+-        X = encoder.transform_numpy(test_df).astype(np.float64)
++        X = (X_test_np if X_test_np is not None else encoder.transform_numpy(test_df)).astype(
++            np.float64
++        )
+         Xs = (X - self.mu_) / self.std_
+         dists = np.linalg.norm(Xs[:, None, :] - self.centroids_[None, :, :], axis=2)
+         logits = -0.35 * dists
+@@ -457,6 +537,7 @@ def create_model(
+     seed: int = 11,
+     early_stopping: int = 40,
+     mock: bool = False,
++    device: str | None = None,
+ ) -> BaseThreatModel:
+     if mock:
+         return MockCentroidThreatModel(
+@@ -465,13 +546,17 @@ def create_model(
+             seed=seed,
+         )
+     if model_name == "TabPFN-3.5":
+-        return TabPFNThreatModel(variant="v3.5", seed=seed, early_stopping=early_stopping)
++        return TabPFNThreatModel(
++            variant="v3.5", seed=seed, early_stopping=early_stopping, device=device
++        )
+     if model_name == "TabPFN-3.5-Fast":
+-        return TabPFNThreatModel(variant="v3.5-fast", seed=seed, early_stopping=early_stopping)
++        return TabPFNThreatModel(
++            variant="v3.5-fast", seed=seed, early_stopping=early_stopping, device=device
++        )
+     if model_name == "XGBoost":
+-        return XGBoostThreatModel(seed=seed, early_stopping=early_stopping)
++        return XGBoostThreatModel(seed=seed, early_stopping=early_stopping, device=device)
+     if model_name == "LightGBM":
+-        return LightGBMThreatModel(seed=seed, early_stopping=early_stopping)
++        return LightGBMThreatModel(seed=seed, early_stopping=early_stopping, device=device)
+     if model_name == "CatBoost":
+-        return CatBoostThreatModel(seed=seed, early_stopping=early_stopping)
++        return CatBoostThreatModel(seed=seed, early_stopping=early_stopping, device=device)
+     raise ValueError(f"Unknown model name: {model_name}")
+diff --git a/src/run_benchmark.py b/src/run_benchmark.py
+index 3cafec9..0ce77d3 100644
+--- a/src/run_benchmark.py
++++ b/src/run_benchmark.py
+@@ -1,10 +1,13 @@
+-"""Main CLI orchestrator: 5-seed x 3-wave x 4-shot open-set & few-shot benchmark."""
++"""Main CLI orchestrator: Dual-T4 GPU parallel, checkpointed open-set & few-shot benchmark."""
+ 
+ from __future__ import annotations
+ 
+ import argparse
+ import json
++import multiprocessing as mp
++import os
+ import time
++from concurrent.futures import ProcessPoolExecutor, as_completed
+ from pathlib import Path
+ from typing import Any
+ 
+@@ -22,7 +25,13 @@ from src.data_splits import (
+ )
+ from src.latency import profile_model_latency
+ from src.metrics import evaluate_episode
+-from src.models import Tier1PreFilter, create_model, detect_cuda_available
++from src.models import (
++    Tier1PreFilter,
++    create_model,
++    detect_cuda_count,
++    prewarm_tabpfn_checkpoints,
++    release_gpu_memory,
++)
+ from src.open_set import calibrate_open_set, recalibrate_prior_odds, route_open_set
+ 
+ PRIMARY_MODELS = ["TabPFN-3.5", "TabPFN-3.5-Fast", "XGBoost", "LightGBM", "CatBoost"]
+@@ -47,30 +56,64 @@ def resolve_data_path(cli_path: str | None) -> Path:
+     )
+ 
+ 
+-def run_benchmark(
+-    config_path: Path,
+-    data_path: Path,
+-    output_dir: Path,
+-    fast_smoke: bool = False,
+-    mock_models: bool = False,
+-) -> None:
+-    t_start = time.perf_counter()
+-    with config_path.open("r", encoding="utf-8") as f:
+-        cfg: dict[str, Any] = yaml.safe_load(f)
+-
+-    metrics_dir = output_dir / "metrics"
+-    preds_dir = output_dir / "predictions"
+-    metrics_dir.mkdir(parents=True, exist_ok=True)
+-    preds_dir.mkdir(parents=True, exist_ok=True)
+-
+-    print(f"[1/5] Loading ledger from {data_path} ...")
+-    df = load_ledger(str(data_path))
++def _export_ledger_timeline(df: pd.DataFrame, preds_dir: Path) -> None:
++    """Export compact daily ledger & wave counts for Fig 5 without re-reading Parquet."""
++    daily = (
++        df.groupby("day_index")
++        .agg(
++            total_txns=("txn_id", "count"),
++            legit_txns=("label_class", lambda s: int((s == 0).sum())),
++            known_attacks=("label_class", lambda s: int(s.isin([1, 2, 3]).sum())),
++            wave1_txns=("label_class", lambda s: int((s == 4).sum())),
++            wave2_txns=("label_class", lambda s: int((s == 5).sum())),
++            wave3_txns=("label_class", lambda s: int((s == 6).sum())),
++        )
++        .reset_index()
++    )
++    daily.to_csv(preds_dir / "ledger_timeline.csv", index=False)
++
++
++def _run_wave_seed_task(task: dict[str, Any]) -> dict[str, Any]:
++    """Execute one independent (wave, seed) task pinned to a specific GPU worker."""
++    gpu_id = task["gpu_id"]
++    if gpu_id is not None:
++        os.environ["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
++    device = "cuda:0" if gpu_id is not None else "cpu"
++
++    ckpt_dir = Path(task["ckpt_dir"])
++    preds_dir = Path(task["preds_dir"])
++    w_idx = int(task["w_idx"])
++    w_cid = int(task["w_cid"])
++    w_name = str(task["w_name"])
++    w_sday = int(task["w_sday"])
++    prior_wave_ids = list(task["prior_wave_ids"])
++    known_attack_classes = [1, 2, 3] + prior_wave_ids
++    seed = int(task["seed"])
++    k_values = list(task["k_values"])
++    fast_smoke = bool(task["fast_smoke"])
++    mock_models = bool(task["mock_models"])
++    is_primary_plot_task = bool(task["is_primary_plot_task"])
++    cfg = task["cfg"]
++
++    ckpt_file = ckpt_dir / f"wave{w_cid}_seed{seed}.csv"
++    t2_ckpt_file = ckpt_dir / f"tier2_wave{w_cid}_seed{seed}.csv"
++    lat_ckpt_file = ckpt_dir / f"latency_wave{w_cid}_seed{seed}.csv"
++
++    if task["resume"] and ckpt_file.exists() and (not is_primary_plot_task or lat_ckpt_file.exists()):
++        print(f"    [RESUME] Skipping already-completed {w_name} seed={seed}", flush=True)
++        return {
++            "w_name": w_name,
++            "seed": seed,
++            "gpu_id": gpu_id,
++            "n_rows": len(pd.read_csv(ckpt_file)),
++            "skipped": True,
++        }
++
++    t0 = time.perf_counter()
++    df = load_ledger(task["data_path"])
+     base_train, val_df, wave_dfs = split_chronological(df, cfg)
+     encoder = SafeCategoricalEncoder().fit(base_train)
+ 
+-    seeds = cfg["project"]["smoke_seeds"] if fast_smoke else cfg["project"]["seeds"]
+-    k_values = [0, 5, 20] if fast_smoke else list(cfg["few_shot"]["k_values"])
+-    waves_cfg = list(cfg["splits"]["waves"])
+     horizon_h = int(cfg["few_shot"]["eval_horizon_hours"])
+     prior_cap = int(cfg["few_shot"]["prior_wave_retention_cap"])
+     max_ctx = int(
+@@ -84,260 +127,366 @@ def run_benchmark(
+     q_ent = float(cfg["calibration"]["openset_known_quantile_entropy"])
+     tier1_frac = float(cfg["calibration"]["tier1_forward_fraction"])
+ 
+-    # Fit Tier-1 pre-filter strictly on Base Train (Days 1-75) and calibrate top-q% threshold on Val
+-    print("[2/5] Fitting Tier-1 LightGBM pre-filter on Base Train ...")
+-    tier1 = Tier1PreFilter(seed=seeds[0], mock=mock_models).fit(base_train, encoder)
+-    tier1_val_scores = tier1.score(val_df, encoder)
+-    tier1_thresh = float(np.quantile(tier1_val_scores, 1.0 - tier1_frac))
++    # Fit Tier-1 pre-filter strictly on Base Train (Days 1-75)
++    tier1 = Tier1PreFilter(seed=seed, mock=mock_models).fit(base_train, encoder)
++    tier1_thresh = float(np.quantile(tier1.score(val_df, encoder), 1.0 - tier1_frac))
+ 
+     y_val = val_df["label_class"].to_numpy(dtype=int)
++    X_val_np = encoder.transform_numpy(val_df)
++
++    prior_wave_df = build_prior_wave_pool(
++        df,
++        current_wave_start_day=w_sday,
++        prior_wave_ids=prior_wave_ids,
++        cap_per_wave=prior_cap,
++        seed=seed,
++    )
+ 
+-    all_rows: list[dict[str, Any]] = []
++    rows: list[dict[str, Any]] = []
+     tier2_rows: list[dict[str, Any]] = []
+     latency_rows: list[dict[str, Any]] = []
++    baseline_known_f1: dict[tuple[str, str], float] = {}
+ 
+-    # Artifacts for Fig 3 (k=0 vs k=20 confusion) and Fig 4 (k=0 entropy KDE)
+     conf_dump: dict[str, np.ndarray] = {}
+     ent_dump: dict[str, np.ndarray] = {}
++    roc_dump: dict[str, np.ndarray] = {}
++    k_roc_target = 10 if 10 in k_values else max(k_values)
++
++    for k in k_values:
++        ep = sample_k_shot_wave(
++            wave_df=wave_dfs[w_cid],
++            wave_class_id=w_cid,
++            wave_name=w_name,
++            k=k,
++            seed=seed,
++            horizon_hours=horizon_h,
++        )
++        active_classes = [0] + known_attack_classes + ([w_cid] if k > 0 else [])
++
++        ctx_df, pi_true, pi_ctx = build_tabpfn_context(
++            base_train_df=base_train,
++            prior_wave_df=prior_wave_df,
++            support_wave_df=ep.support_wave_df,
++            max_ctx=max_ctx,
++            seed=seed,
++        )
++        full_train_df = pd.concat(
++            [base_train, prior_wave_df, ep.support_wave_df], ignore_index=True
++        )
++
++        # Pre-encode feature matrices ONCE per (wave, seed, k) episode
++        X_ctx_np = encoder.transform_numpy(ctx_df)
++        X_full_np = encoder.transform_numpy(full_train_df)
++        X_eval_np = encoder.transform_numpy(ep.eval_full_df)
++
++        y_eval_full = ep.eval_full_df["label_class"].to_numpy(dtype=int)
++        amt_full = ep.eval_full_df["amount_bdt"].to_numpy(dtype=np.float64)
++        mask_72h_arr = (
++            ep.eval_full_df["timestamp"] <= (ep.cutoff_ts + pd.Timedelta(hours=horizon_h))
++        ).to_numpy(dtype=bool)
++
++        t1_pass_mask = tier1.score(ep.eval_full_df, encoder) >= tier1_thresh
++
++        eval_jobs: list[tuple[str, str]] = [
++            (m, "context_8k" if m.startswith("TabPFN") else "full_history")
++            for m in PRIMARY_MODELS
++        ]
++        if run_ctx_ablation:
++            eval_jobs.extend([(m, "context_matched") for m in GBDT_MODELS])
++
++        for model_name, regime in eval_jobs:
++            use_ctx = regime in ("context_8k", "context_matched")
++            tr_df = ctx_df if use_ctx else full_train_df
++            X_tr_np = X_ctx_np if use_ctx else X_full_np
++            y_tr = tr_df["label_class"].to_numpy(dtype=int)
++
++            model = create_model(
++                model_name=model_name,
++                seed=seed,
++                early_stopping=early_stop,
++                mock=mock_models,
++                device=device,
++            )
++            t_fit0 = time.perf_counter()
++            model.fit(
++                tr_df,
++                y_tr,
++                encoder,
++                val_df=val_df,
++                y_val=y_val,
++                X_train_np=X_tr_np,
++                X_val_np=X_val_np,
++            )
++            fit_sec = time.perf_counter() - t_fit0
+ 
+-    print(
+-        f"[3/5] Running benchmark (seeds={seeds}, waves={len(waves_cfg)}, "
+-        f"k_values={k_values}, cuda={detect_cuda_available()}, mock={mock_models}) ..."
+-    )
++            val_proba = model.predict_proba(val_df, encoder, active_classes, X_test_np=X_val_np)
++            eval_proba = model.predict_proba(
++                ep.eval_full_df, encoder, active_classes, X_test_np=X_eval_np
++            )
+ 
+-    for w_idx, w_cfg in enumerate(waves_cfg):
+-        w_cid = int(w_cfg["class_id"])
+-        w_name = str(w_cfg["name"])
+-        w_sday = int(w_cfg["start_day"])
+-        prior_wave_ids = [int(waves_cfg[j]["class_id"]) for j in range(w_idx)]
+-        known_attack_classes = [1, 2, 3] + prior_wave_ids
+-
+-        for seed in seeds:
+-            prior_wave_df = build_prior_wave_pool(
+-                df,
+-                current_wave_start_day=w_sday,
+-                prior_wave_ids=prior_wave_ids,
+-                cap_per_wave=prior_cap,
+-                seed=seed,
++            if use_ctx:
++                val_proba = recalibrate_prior_odds(val_proba, active_classes, pi_true, pi_ctx)
++                eval_proba = recalibrate_prior_odds(eval_proba, active_classes, pi_true, pi_ctx)
++
++            calib = calibrate_open_set(
++                val_proba, y_val, active_classes, q_conf=q_conf, q_entropy=q_ent
++            )
++            y_pred_05, s_atk, norm_ent = route_open_set(eval_proba, calib, fpr_level="0.5")
++            y_pred_10, _, _ = route_open_set(eval_proba, calib, fpr_level="1.0")
++
++            res = evaluate_episode(
++                y_true_full=y_eval_full,
++                amounts_full=amt_full,
++                s_attack_full=s_atk,
++                y_pred_05_full=y_pred_05,
++                y_pred_10_full=y_pred_10,
++                norm_ent_full=norm_ent,
++                mask_72h=mask_72h_arr,
++                wave_class_id=w_cid,
++                known_attack_classes=known_attack_classes,
++                k=k,
++                tau_05=calib.tau_05,
++                tau_10=calib.tau_10,
+             )
+ 
+-            # Track k=0 known_macro_f1 per (model, regime) to compute known_retention_delta_f1
+-            baseline_known_f1: dict[tuple[str, str], float] = {}
+-
+-            for k in k_values:
+-                ep = sample_k_shot_wave(
+-                    wave_df=wave_dfs[w_cid],
+-                    wave_class_id=w_cid,
+-                    wave_name=w_name,
+-                    k=k,
+-                    seed=seed,
+-                    horizon_hours=horizon_h,
+-                )
+-                active_classes = [0] + known_attack_classes + ([w_cid] if k > 0 else [])
+-
+-                # Build TabPFN context window & full-history GBDT training table
+-                ctx_df, pi_true, pi_ctx = build_tabpfn_context(
+-                    base_train_df=base_train,
+-                    prior_wave_df=prior_wave_df,
+-                    support_wave_df=ep.support_wave_df,
+-                    max_ctx=max_ctx,
+-                    seed=seed,
+-                )
+-                full_train_df = pd.concat(
+-                    [base_train, prior_wave_df, ep.support_wave_df], ignore_index=True
++            if k == 0:
++                baseline_known_f1[(model_name, regime)] = res["known_macro_f1_attacks"]
++                delta_f1 = 0.0
++            else:
++                base_f1 = baseline_known_f1.get((model_name, regime), float("nan"))
++                delta_f1 = (
++                    res["known_macro_f1_attacks"] - base_f1
++                    if not np.isnan(base_f1)
++                    else float("nan")
+                 )
+ 
+-                y_eval_full = ep.eval_full_df["label_class"].to_numpy(dtype=int)
+-                amt_full = ep.eval_full_df["amount_bdt"].to_numpy(dtype=np.float64)
+-                mask_72h = ep.eval_full_df["timestamp"] <= (
+-                    ep.cutoff_ts + pd.Timedelta(hours=horizon_h)
+-                )
+-                mask_72h_arr = mask_72h.to_numpy(dtype=bool)
+-
+-                # Tier-1 pre-filter mask on eval_full_df
+-                t1_scores_eval = tier1.score(ep.eval_full_df, encoder)
+-                t1_pass_mask = t1_scores_eval >= tier1_thresh
+-
+-                # Build list of (model_name, regime) pairs to evaluate
+-                eval_jobs: list[tuple[str, str]] = [
+-                    (m, "context_8k" if m.startswith("TabPFN") else "full_history")
+-                    for m in PRIMARY_MODELS
+-                ]
+-                if run_ctx_ablation:
+-                    eval_jobs.extend([(m, "context_matched") for m in GBDT_MODELS])
+-
+-                for model_name, regime in eval_jobs:
+-                    use_ctx = regime in ("context_8k", "context_matched")
+-                    tr_df = ctx_df if use_ctx else full_train_df
+-                    y_tr = tr_df["label_class"].to_numpy(dtype=int)
+-
+-                    model = create_model(
+-                        model_name=model_name,
++            rows.append({
++                "seed": seed,
++                "wave_class_id": w_cid,
++                "wave_name": w_name,
++                "k": int(k),
++                "model": model_name,
++                "regime": regime,
++                "gpu_id": -1 if gpu_id is None else int(gpu_id),
++                "fit_seconds": round(fit_sec, 3),
++                "tau_05": calib.tau_05,
++                "tau_10": calib.tau_10,
++                "gamma_conf": calib.gamma_conf,
++                "eta_entropy": calib.eta_entropy,
++                "known_retention_delta_f1": delta_f1,
++                **res,
++            })
++
++            # Two-stage Tier-1 -> Tier-2 simulation
++            if regime in ("context_8k", "full_history") and k in (10, max(k_values)):
++                s_atk_t2 = np.where(t1_pass_mask, s_atk, 0.0)
++                y_pred_10_t2 = np.where(t1_pass_mask, y_pred_10, 0)
++                flag_t2 = s_atk_t2 >= calib.tau_10
++                flag_full = s_atk >= calib.tau_10
++                atk_mask = y_eval_full > 0
++                rec_full = float(np.mean(flag_full[atk_mask])) if np.any(atk_mask) else 0.0
++                rec_t2 = float(np.mean(flag_t2[atk_mask])) if np.any(atk_mask) else 0.0
++                tier2_rows.append({
++                    "seed": seed,
++                    "wave_name": w_name,
++                    "k": int(k),
++                    "model": model_name,
++                    "tier1_pass_rate": float(np.mean(t1_pass_mask)),
++                    "full_stream_recall_1.0_fpr": rec_full,
++                    "tier2_recall_1.0_fpr": rec_t2,
++                    "recall_retention_ratio": (rec_t2 / rec_full) if rec_full > 0 else 1.0,
++                    "tier2_macro_f1_attacks": float(
++                        evaluate_episode(
++                            y_eval_full,
++                            amt_full,
++                            s_atk_t2,
++                            np.where(t1_pass_mask, y_pred_05, 0),
++                            y_pred_10_t2,
++                            norm_ent,
++                            mask_72h_arr,
++                            w_cid,
++                            known_attack_classes,
++                            k,
++                            calib.tau_05,
++                            calib.tau_10,
++                        )["macro_f1_attacks"]
++                    ),
++                })
++
++            # Cache plot artifacts on primary task (Wave 1, first seed)
++            if is_primary_plot_task and regime in ("context_8k", "full_history"):
++                if model_name == "TabPFN-3.5":
++                    if k == 0:
++                        conf_dump["y_true_k0"] = y_eval_full
++                        conf_dump["y_pred_k0"] = y_pred_10
++                        ent_dump["y_true_k0"] = y_eval_full
++                        ent_dump["norm_ent_k0"] = norm_ent
++                        ent_dump["eta_entropy"] = np.array([calib.eta_entropy])
++                        ent_dump["wave_class_id"] = np.array([w_cid])
++                    elif k == max(k_values):
++                        conf_dump["y_true_k20"] = y_eval_full
++                        conf_dump["y_pred_k20"] = y_pred_10
++                        conf_dump["wave_class_id"] = np.array([w_cid])
++
++                if k == k_roc_target:
++                    roc_dump["y_bin"] = (y_eval_full > 0).astype(np.int8)
++                    roc_dump["k_target"] = np.array([k_roc_target])
++                    roc_dump[f"score__{model_name}"] = s_atk.astype(np.float32)
++
++                if k == max(k_values):
++                    lat = profile_model_latency(
++                        model=model,
++                        sample_df=ep.eval_full_df,
++                        encoder=encoder,
++                        active_classes=active_classes,
++                        tier1_forward_fraction=tier1_frac,
++                        n_warmup=1 if fast_smoke else 2,
++                        n_batches=5 if fast_smoke else 20,
+                         seed=seed,
+-                        early_stopping=early_stop,
+-                        mock=mock_models,
+-                    )
+-                    t_fit0 = time.perf_counter()
+-                    model.fit(tr_df, y_tr, encoder, val_df=val_df, y_val=y_val)
+-                    fit_sec = time.perf_counter() - t_fit0
+-
+-                    val_proba = model.predict_proba(val_df, encoder, active_classes)
+-                    eval_proba = model.predict_proba(ep.eval_full_df, encoder, active_classes)
+-
+-                    if use_ctx:
+-                        val_proba = recalibrate_prior_odds(
+-                            val_proba, active_classes, pi_true, pi_ctx
+-                        )
+-                        eval_proba = recalibrate_prior_odds(
+-                            eval_proba, active_classes, pi_true, pi_ctx
+-                        )
+-
+-                    calib = calibrate_open_set(
+-                        val_proba,
+-                        y_val,
+-                        active_classes,
+-                        q_conf=q_conf,
+-                        q_entropy=q_ent,
+-                    )
+-                    y_pred_05, s_atk, norm_ent = route_open_set(eval_proba, calib, fpr_level="0.5")
+-                    y_pred_10, _, _ = route_open_set(eval_proba, calib, fpr_level="1.0")
+-
+-                    res = evaluate_episode(
+-                        y_true_full=y_eval_full,
+-                        amounts_full=amt_full,
+-                        s_attack_full=s_atk,
+-                        y_pred_05_full=y_pred_05,
+-                        y_pred_10_full=y_pred_10,
+-                        norm_ent_full=norm_ent,
+-                        mask_72h=mask_72h_arr,
+-                        wave_class_id=w_cid,
+-                        known_attack_classes=known_attack_classes,
+-                        k=k,
+-                        tau_05=calib.tau_05,
+-                        tau_10=calib.tau_10,
+                     )
++                    latency_rows.append(lat)
+ 
+-                    if k == 0:
+-                        baseline_known_f1[(model_name, regime)] = res["known_macro_f1_attacks"]
+-                        delta_f1 = 0.0
+-                    else:
+-                        base_f1 = baseline_known_f1.get((model_name, regime), float("nan"))
+-                        delta_f1 = (
+-                            res["known_macro_f1_attacks"] - base_f1
+-                            if not np.isnan(base_f1)
+-                            else float("nan")
+-                        )
+-
+-                    row = {
+-                        "seed": int(seed),
+-                        "wave_class_id": w_cid,
+-                        "wave_name": w_name,
+-                        "k": int(k),
+-                        "model": model_name,
+-                        "regime": regime,
+-                        "fit_seconds": round(fit_sec, 3),
+-                        "tau_05": calib.tau_05,
+-                        "tau_10": calib.tau_10,
+-                        "gamma_conf": calib.gamma_conf,
+-                        "eta_entropy": calib.eta_entropy,
+-                        "known_retention_delta_f1": delta_f1,
+-                        **res,
+-                    }
+-                    all_rows.append(row)
+-
+-                    # Two-stage Tier-1 -> Tier-2 simulation (primary regime only, k=10 or max k)
+-                    if regime in ("context_8k", "full_history") and k in (10, 20):
+-                        s_atk_t2 = np.where(t1_pass_mask, s_atk, 0.0)
+-                        y_pred_10_t2 = np.where(t1_pass_mask, y_pred_10, 0)
+-                        flag_t2 = s_atk_t2 >= calib.tau_10
+-                        flag_full = s_atk >= calib.tau_10
+-                        atk_mask = y_eval_full > 0
+-                        rec_full = float(np.mean(flag_full[atk_mask])) if np.any(atk_mask) else 0.0
+-                        rec_t2 = float(np.mean(flag_t2[atk_mask])) if np.any(atk_mask) else 0.0
+-                        tier2_rows.append({
+-                            "seed": int(seed),
+-                            "wave_name": w_name,
+-                            "k": int(k),
+-                            "model": model_name,
+-                            "tier1_pass_rate": float(np.mean(t1_pass_mask)),
+-                            "full_stream_recall_1.0_fpr": rec_full,
+-                            "tier2_recall_1.0_fpr": rec_t2,
+-                            "recall_retention_ratio": (rec_t2 / rec_full) if rec_full > 0 else 1.0,
+-                            "tier2_macro_f1_attacks": float(
+-                                evaluate_episode(
+-                                    y_eval_full,
+-                                    amt_full,
+-                                    s_atk_t2,
+-                                    np.where(t1_pass_mask, y_pred_05, 0),
+-                                    y_pred_10_t2,
+-                                    norm_ent,
+-                                    mask_72h_arr,
+-                                    w_cid,
+-                                    known_attack_classes,
+-                                    k,
+-                                    calib.tau_05,
+-                                    calib.tau_10,
+-                                )["macro_f1_attacks"]
+-                            ),
+-                        })
+-
+-                    # Save Wave 1 seed[0] TabPFN-3.5 predictions for Fig 3 & Fig 4
+-                    if w_idx == 0 and seed == seeds[0] and model_name == "TabPFN-3.5":
+-                        if k == 0:
+-                            conf_dump["y_true_k0"] = y_eval_full
+-                            conf_dump["y_pred_k0"] = y_pred_10
+-                            ent_dump["y_true_k0"] = y_eval_full
+-                            ent_dump["norm_ent_k0"] = norm_ent
+-                            ent_dump["eta_entropy"] = np.array([calib.eta_entropy])
+-                            ent_dump["wave_class_id"] = np.array([w_cid])
+-                        elif k == max(k_values):
+-                            conf_dump["y_true_k20"] = y_eval_full
+-                            conf_dump["y_pred_k20"] = y_pred_10
+-                            conf_dump["wave_class_id"] = np.array([w_cid])
+-
+-                    # Profile inference latency once per primary model (Wave 1, first seed, k=20)
+-                    if (
+-                        w_idx == 0
+-                        and seed == seeds[0]
+-                        and k == max(k_values)
+-                        and regime in ("context_8k", "full_history")
+-                    ):
+-                        lat = profile_model_latency(
+-                            model=model,
+-                            sample_df=ep.eval_full_df,
+-                            encoder=encoder,
+-                            active_classes=active_classes,
+-                            tier1_forward_fraction=tier1_frac,
+-                            n_warmup=1 if fast_smoke else 2,
+-                            n_batches=5 if fast_smoke else 20,
+-                            seed=seed,
+-                        )
+-                        latency_rows.append(lat)
+-
+-        print(f"    Completed {w_name} ({len(all_rows)} runs logged so far)")
+-
+-    print("[4/5] Exporting metrics, latency, Tier-2 simulation & plot caches ...")
+-    pd.DataFrame(all_rows).to_csv(metrics_dir / "benchmark_runs.csv", index=False)
+-    pd.DataFrame(latency_rows).to_csv(metrics_dir / "latency_results.csv", index=False)
+-    pd.DataFrame(tier2_rows).to_csv(metrics_dir / "tier2_simulation.csv", index=False)
++            # Free VRAM immediately after each model fit/eval
++            model.cleanup()
+ 
++    pd.DataFrame(rows).to_csv(ckpt_file, index=False)
++    if tier2_rows:
++        pd.DataFrame(tier2_rows).to_csv(t2_ckpt_file, index=False)
++    if latency_rows:
++        pd.DataFrame(latency_rows).to_csv(lat_ckpt_file, index=False)
+     if conf_dump:
+         np.savez_compressed(preds_dir / "confusion_k0_vs_k20.npz", **conf_dump)
+     if ent_dump:
+         np.savez_compressed(preds_dir / "openset_entropy_k0.npz", **ent_dump)
++    if roc_dump:
++        np.savez_compressed(preds_dir / "roc_pr_k10.npz", **roc_dump)
++
++    release_gpu_memory()
++    dt = time.perf_counter() - t0
++    gpu_tag = f"GPU:{gpu_id}" if gpu_id is not None else "CPU"
++    print(
++        f"    [{gpu_tag}] Completed {w_name} seed={seed} ({len(rows)} runs) in {dt:.1f}s",
++        flush=True,
++    )
++    return {
++        "w_name": w_name,
++        "seed": seed,
++        "gpu_id": gpu_id,
++        "n_rows": len(rows),
++        "skipped": False,
++    }
++
++
++def run_benchmark(
++    config_path: Path,
++    data_path: Path,
++    output_dir: Path,
++    fast_smoke: bool = False,
++    mock_models: bool = False,
++    resume: bool = True,
++) -> None:
++    t_start = time.perf_counter()
++    with config_path.open("r", encoding="utf-8") as f:
++        cfg: dict[str, Any] = yaml.safe_load(f)
++
++    metrics_dir = output_dir / "metrics"
++    ckpt_dir = metrics_dir / "checkpoints"
++    preds_dir = output_dir / "predictions"
++    ckpt_dir.mkdir(parents=True, exist_ok=True)
++    preds_dir.mkdir(parents=True, exist_ok=True)
++
++    print(f"[1/5] Loading ledger & exporting timeline summary from {data_path} ...", flush=True)
++    df = load_ledger(str(data_path))
++    _export_ledger_timeline(df, preds_dir)
++    del df
++
++    seeds = cfg["project"]["smoke_seeds"] if fast_smoke else cfg["project"]["seeds"]
++    k_values = [0, 5, 20] if fast_smoke else list(cfg["few_shot"]["k_values"])
++    waves_cfg = list(cfg["splits"]["waves"])
++
++    n_gpus = 0 if mock_models else detect_cuda_count()
++    n_workers = min(n_gpus, 2) if n_gpus >= 2 else 1
++
++    if not mock_models and n_gpus >= 1:
++        print(
++            f"[2/5] Pre-warming TabPFN-3.5 / 3.5-Fast cache on GPU:0 (detected {n_gpus} GPU(s)) ...",
++            flush=True,
++        )
++        prewarm_tabpfn_checkpoints(device="cuda:0")
++    else:
++        print(f"[2/5] Skipping GPU pre-warm (mock={mock_models}, gpus={n_gpus}).", flush=True)
++
++    tasks: list[dict[str, Any]] = []
++    task_idx = 0
++    for w_idx, w_cfg in enumerate(waves_cfg):
++        prior_wave_ids = [int(waves_cfg[j]["class_id"]) for j in range(w_idx)]
++        for s_idx, seed in enumerate(seeds):
++            gpu_id = (task_idx % n_gpus) if n_gpus >= 1 else None
++            tasks.append({
++                "w_idx": w_idx,
++                "w_cid": int(w_cfg["class_id"]),
++                "w_name": str(w_cfg["name"]),
++                "w_sday": int(w_cfg["start_day"]),
++                "prior_wave_ids": prior_wave_ids,
++                "seed": int(seed),
++                "k_values": k_values,
++                "fast_smoke": fast_smoke,
++                "mock_models": mock_models,
++                "is_primary_plot_task": (w_idx == 0 and s_idx == 0),
++                "gpu_id": gpu_id,
++                "data_path": str(data_path),
++                "ckpt_dir": str(ckpt_dir),
++                "preds_dir": str(preds_dir),
++                "resume": resume,
++                "cfg": cfg,
++            })
++            task_idx += 1
++
++    print(
++        f"[3/5] Dispatching {len(tasks)} (wave, seed) tasks across {n_workers} worker(s) "
++        f"(gpus={n_gpus}, k={k_values}, mock={mock_models}) ...",
++        flush=True,
++    )
++
++    if n_workers >= 2 and len(tasks) >= 2:
++        ctx = mp.get_context("spawn")
++        with ProcessPoolExecutor(max_workers=n_workers, mp_context=ctx) as ex:
++            futures = [ex.submit(_run_wave_seed_task, t) for t in tasks]
++            for fut in as_completed(futures):
++                fut.result()
++    else:
++        for t in tasks:
++            _run_wave_seed_task(t)
++
++    print("[4/5] Merging checkpoint CSVs into final metrics tables ...", flush=True)
++    bench_parts = [pd.read_csv(p) for p in sorted(ckpt_dir.glob("wave*_seed*.csv"))]
++    bench_df = pd.concat(bench_parts, ignore_index=True) if bench_parts else pd.DataFrame()
++    bench_df.to_csv(metrics_dir / "benchmark_runs.csv", index=False)
++
++    t2_parts = [pd.read_csv(p) for p in sorted(ckpt_dir.glob("tier2_wave*_seed*.csv"))]
++    t2_df = pd.concat(t2_parts, ignore_index=True) if t2_parts else pd.DataFrame()
++    t2_df.to_csv(metrics_dir / "tier2_simulation.csv", index=False)
++
++    lat_parts = [pd.read_csv(p) for p in sorted(ckpt_dir.glob("latency_wave*_seed*.csv"))]
++    lat_df = pd.concat(lat_parts, ignore_index=True) if lat_parts else pd.DataFrame()
++    lat_df.to_csv(metrics_dir / "latency_results.csv", index=False)
+ 
+     elapsed = time.perf_counter() - t_start
+     summary = {
+         "project": cfg["project"]["name"],
+         "fast_smoke": fast_smoke,
+         "mock_models": mock_models,
+-        "cuda_available": detect_cuda_available(),
+-        "total_runs": len(all_rows),
++        "gpu_count": n_gpus,
++        "parallel_workers": n_workers,
++        "total_runs": int(len(bench_df)),
+         "elapsed_seconds": round(elapsed, 2),
+         "data_path": str(data_path),
+     }
+     (metrics_dir / "run_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+-    print(f"[5/5] Benchmark finished ({len(all_rows)} runs) in {elapsed:.1f}s -> {output_dir}")
++    print(
++        f"[5/5] Benchmark finished ({len(bench_df)} runs, {n_workers} worker(s)) in {elapsed:.1f}s -> {output_dir}",
++        flush=True,
++    )
+ 
+ 
+ def main() -> None:
+@@ -346,6 +495,7 @@ def main() -> None:
+     parser.add_argument("--data-path", type=str, default=None)
+     parser.add_argument("--output-dir", type=Path, default=Path("results"))
+     parser.add_argument("--fast-smoke", action="store_true")
++    parser.add_argument("--no-resume", action="store_true")
+     parser.add_argument(
+         "--mock-models",
+         action="store_true",
+@@ -359,6 +509,7 @@ def main() -> None:
+         output_dir=args.output_dir,
+         fast_smoke=args.fast_smoke,
+         mock_models=args.mock_models,
++        resume=not args.no_resume,
+     )
+ 
+ 
