@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from src.metrics import paired_significance, pr_auc_binary
+from src.metrics import paired_significance, pr_auc_binary, roc_auc_binary
 
 MODEL_ORDER = ["TabPFN-3.5", "TabPFN-3.5-Fast", "XGBoost", "LightGBM", "CatBoost"]
 PALETTE = {
@@ -423,23 +423,69 @@ def generate_figures(
         known_ent = ent[(yt > 0) & (yt != w_cid)]
         unseen_ent = ent[yt == w_cid]
 
-        fig, ax = plt.subplots(figsize=(8.0, 4.4), dpi=300)
-        if len(known_ent) > 1 and np.std(known_ent) > 1e-6:
-            sns.kdeplot(known_ent, fill=True, alpha=0.32, linewidth=2.0, label="Known Attacks (Classes 1–3)", color="#1B4F72", ax=ax)
-        elif len(known_ent) > 0:
-            ax.hist(known_ent, bins=15, density=True, alpha=0.4, label="Known Attacks (Classes 1–3)", color="#1B4F72")
-        if len(unseen_ent) > 1 and np.std(unseen_ent) > 1e-6:
-            sns.kdeplot(unseen_ent, fill=True, alpha=0.32, linewidth=2.0, label="Unseen Emerging Wave (k = 0)", color="#C0392B", ax=ax)
-        elif len(unseen_ent) > 0:
-            ax.hist(unseen_ent, bins=15, density=True, alpha=0.4, label="Unseen Emerging Wave (k = 0)", color="#C0392B")
-        ax.axvspan(eta, 1.05, color="#C0392B", alpha=0.07, label="Routed to Unknown / Emerging")
-        ax.axvline(eta, color="#222222", linestyle="--", linewidth=1.8, label=f"Calibrated Gate η = {eta:.2f}")
-        ax.set_xlabel("Normalized Conditional Entropy (H_norm)")
-        ax.set_ylabel("Density")
-        ax.set_title("Open-Set Entropy Separation: Known Attacks vs. Unseen Wave (k = 0)", fontweight="bold", pad=8)
-        ax.set_xlim(0.0, 1.05)
+        # Compute exact AUROC on raw entropy values before log transform
+        os_mask = ((yt > 0) & (yt != w_cid)) | (yt == w_cid)
+        os_auroc = (
+            roc_auc_binary((yt[os_mask] == w_cid).astype(np.int8), ent[os_mask])
+            if (len(known_ent) > 0 and len(unseen_ent) > 0)
+            else float("nan")
+        )
+
+        # Log10 axis prevents razor-thin spike near H_norm=0 from squashing the unseen-wave curve
+        eps = 1e-6
+        known_log = np.log10(np.clip(known_ent, eps, 1.0))
+        unseen_log = np.log10(np.clip(unseen_ent, eps, 1.0))
+        eta_log = float(np.log10(np.clip(eta, eps, 1.0)))
+        eta_str = f"{eta:.2e}" if eta < 0.01 else f"{eta:.3f}"
+
+        fig, ax = plt.subplots(figsize=(8.6, 4.6), dpi=300)
+        if len(known_log) > 1 and np.std(known_log) > 1e-6:
+            sns.kdeplot(
+                known_log,
+                fill=True,
+                alpha=0.34,
+                linewidth=2.1,
+                bw_adjust=0.9,
+                clip=(-6.0, 0.0),
+                label="Known Attacks (Classes 1–3)",
+                color="#1B4F72",
+                ax=ax,
+            )
+        elif len(known_log) > 0:
+            ax.hist(known_log, bins=18, range=(-6.0, 0.0), density=True, alpha=0.45, label="Known Attacks (Classes 1–3)", color="#1B4F72")
+
+        if len(unseen_log) > 1 and np.std(unseen_log) > 1e-6:
+            sns.kdeplot(
+                unseen_log,
+                fill=True,
+                alpha=0.34,
+                linewidth=2.1,
+                bw_adjust=0.9,
+                clip=(-6.0, 0.0),
+                label="Unseen Emerging Wave (k = 0)",
+                color="#C0392B",
+                ax=ax,
+            )
+        elif len(unseen_log) > 0:
+            ax.hist(unseen_log, bins=18, range=(-6.0, 0.0), density=True, alpha=0.45, label="Unseen Emerging Wave (k = 0)", color="#C0392B")
+
+        ax.axvspan(eta_log, 0.15, color="#C0392B", alpha=0.07, label="Routed to Unknown / Emerging")
+        ax.axvline(eta_log, color="#222222", linestyle="--", linewidth=1.8, label=f"Calibrated Gate η = {eta_str}")
+        ticks = [-6, -5, -4, -3, -2, -1, 0]
+        tick_labels = [r"$10^{-6}$", r"$10^{-5}$", r"$10^{-4}$", r"$10^{-3}$", r"$10^{-2}$", r"$10^{-1}$", r"$10^{0}$"]
+        ax.set_xticks(ticks)
+        ax.set_xticklabels(tick_labels)
+        ax.set_xlim(-6.15, 0.15)
+        ax.set_xlabel("Normalized Conditional Entropy, H_norm (log10 scale)")
+        ax.set_ylabel("Density (log10-space)")
+        auroc_tag = f" | AUROC = {os_auroc:.3f}" if not np.isnan(os_auroc) else ""
+        ax.set_title(
+            f"Open-Set Entropy Separation: Known Attacks vs. Unseen Wave (k = 0{auroc_tag})",
+            fontweight="bold",
+            pad=8,
+        )
         ax.grid(True, linestyle="--", alpha=0.4)
-        ax.legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", fontsize=8.5)
+        ax.legend(frameon=True, facecolor="white", edgecolor="#DDDDDD", fontsize=8.3, loc="upper left")
         fig.tight_layout()
         fig.savefig(figures_dir / "fig4_openset_entropy_dist.png", dpi=300, bbox_inches="tight")
         fig.savefig(figures_dir / "fig4_openset_entropy_dist.pdf", bbox_inches="tight")
@@ -596,11 +642,21 @@ def generate_figures(
     plt.close(fig)
 
     # ------------------------------------------------------------------
-    # Fig 8 (NEW): Accuracy vs. T4 GPU Latency Pareto Frontier
+    # Fig 8: Accuracy vs. T4 GPU Latency Pareto Frontier
     # ------------------------------------------------------------------
     if len(lat_df) > 0:
         sub_kmax = primary[primary["k"] == max(k_vals)]
-        fig, ax = plt.subplots(figsize=(8.6, 4.8), dpi=300)
+        # Non-overlapping (dx, dy, ha, va) offsets tailored to latency-vs-F1 bubble layout
+        label_layout = {
+            "XGBoost": (0, -20, "center", "top"),
+            "CatBoost": (14, 12, "left", "bottom"),
+            "LightGBM": (13, 2, "left", "center"),
+            "TabPFN-3.5-Fast": (-15, 0, "right", "center"),
+            "TabPFN-3.5": (0, -19, "center", "top"),
+        }
+        pts_ms: list[float] = []
+        pts_f1: list[float] = []
+        fig, ax = plt.subplots(figsize=(9.2, 5.1), dpi=300)
         for m in models_present:
             l_row = lat_df[lat_df["model"] == m]
             m_row = sub_kmax[sub_kmax["model"] == m]
@@ -609,19 +665,31 @@ def generate_figures(
             lat_ms = float(l_row["median_ms_per_1k"].iloc[0])
             tps = float(l_row["tier2_effective_tps"].iloc[0])
             f1 = float(m_row["macro_f1_attacks"].mean())
+            pts_ms.append(lat_ms)
+            pts_f1.append(f1)
             color = PALETTE.get(m, "#333333")
             size = np.clip(np.sqrt(max(tps, 100.0)) * 3.5, 90.0, 520.0)
-            ax.scatter(lat_ms, f1, s=size, color=color, alpha=0.85, edgecolors="white", linewidth=1.4, zorder=4)
+            ax.scatter(lat_ms, f1, s=size, color=color, alpha=0.88, edgecolors="white", linewidth=1.4, zorder=4)
+            dx, dy, ha, va = label_layout.get(m, (10, 6, "left", "bottom"))
             ax.annotate(
                 f"{m}\n({lat_ms:.1f} ms | {tps:,.0f} TPS)",
                 xy=(lat_ms, f1),
-                xytext=(8, 6),
+                xytext=(dx, dy),
                 textcoords="offset points",
-                fontsize=8.2,
+                ha=ha,
+                va=va,
+                fontsize=8.3,
                 fontweight="bold" if m.startswith("TabPFN") else "normal",
                 color=color,
+                bbox=dict(boxstyle="round,pad=0.18", facecolor="white", edgecolor="none", alpha=0.78),
+                zorder=5,
             )
         ax.set_xscale("log")
+        if pts_ms:
+            ax.set_xlim(min(pts_ms) * 0.55, max(pts_ms) * 1.55)
+        if pts_f1:
+            span = max(max(pts_f1) - min(pts_f1), 0.06)
+            ax.set_ylim(min(pts_f1) - 0.22 * span, max(pts_f1) + 0.18 * span)
         ax.set_xlabel("Median Inference Latency (ms per 1,000 Transactions, log scale)")
         ax.set_ylabel(f"Attack-Only Macro-F1 (k = {max(k_vals)})")
         ax.set_title("Speed–Accuracy Pareto Frontier & Tier-1→Tier-2 Effective Throughput", fontweight="bold", pad=10)

@@ -4,12 +4,19 @@ from __future__ import annotations
 
 import gc
 import inspect
+import warnings
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from src.data_splits import CAT_FEATURE_INDICES, CATEGORICAL_FEATURES, SafeCategoricalEncoder
+
+warnings.filterwarnings(
+    "ignore",
+    message="X does not have valid feature names.*",
+    category=UserWarning,
+)
 
 
 def compute_dampened_sample_weights(
