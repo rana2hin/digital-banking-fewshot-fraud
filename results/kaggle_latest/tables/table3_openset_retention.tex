@@ -2,15 +2,15 @@
 \centering
 \caption{Open-Set Emerging Threat Discovery at $k=0$ and Known-Attack Retention ($\Delta$ Macro-F1) After Onboarding.}
 \label{tab:openset_retention}
-\begin{tabular}{lccc}
+\begin{tabular}{lcccc}
 \toprule
-Model & Unknown Discovery Rate @ k=0 (\%) & Open-Set Entropy AUROC @ k=0 & Known Retention Delta F1 (k=20) \\
+Model & Unknown Discovery Rate @ k=0 (\%) & Open-Set Entropy AUROC @ k=0 & Entropy AUROC (Flagged) & Known Retention Delta F1 (k=20) \\
 \midrule
-TabPFN-3.5 & 66.0 $\pm$ 18.3 & 0.860 $\pm$ 0.193 & 0.0266 $\pm$ 0.0335 \\
-TabPFN-3.5-Fast & 69.3 $\pm$ 22.2 & 0.858 $\pm$ 0.191 & -0.0082 $\pm$ 0.0262 \\
-XGBoost & 60.4 $\pm$ 15.9 & 0.989 $\pm$ 0.016 & 0.0017 $\pm$ 0.0085 \\
-LightGBM & 70.9 $\pm$ 18.8 & 0.989 $\pm$ 0.017 & 0.0219 $\pm$ 0.0236 \\
-CatBoost & 49.7 $\pm$ 14.0 & 0.985 $\pm$ 0.019 & -0.0121 $\pm$ 0.0497 \\
+TabPFN-3.5 & 60.9 $\pm$ 20.9 & 0.947 $\pm$ 0.081 & 0.906 $\pm$ 0.149 & 0.0341 $\pm$ 0.0757 \\
+TabPFN-3.5-Fast & 64.0 $\pm$ 25.3 & 0.938 $\pm$ 0.083 & 0.890 $\pm$ 0.161 & 0.0265 $\pm$ 0.0495 \\
+XGBoost & 57.4 $\pm$ 15.0 & 0.990 $\pm$ 0.017 & 0.989 $\pm$ 0.018 & 0.0016 $\pm$ 0.0208 \\
+LightGBM & 68.6 $\pm$ 18.1 & 0.992 $\pm$ 0.013 & 0.993 $\pm$ 0.011 & -0.0086 $\pm$ 0.0399 \\
+CatBoost & 46.6 $\pm$ 15.2 & 0.991 $\pm$ 0.012 & 0.985 $\pm$ 0.017 & 0.0021 $\pm$ 0.0387 \\
 \bottomrule
 \end{tabular}
 \end{table}

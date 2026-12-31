@@ -1,16 +1,16 @@
 \begin{table}[t]
 \centering
-\caption{Inference Latency (p50, p95 ms per 1,000 Transactions) and Two-Stage Tier-1 $\to$ Tier-2 Throughput & Recall Retention.}
+\caption{Isolated Inference Latency (p50, p95 ms per 1,000 Transactions) and Two-Stage Tier-1 $\to$ Tier-2 Throughput.}
 \label{tab:latency_tier2}
 \begin{tabular}{lccccc}
 \toprule
 Model & Hardware & p50 (ms/1k) & p95 (ms/1k) & Tier-2 Eff. TPS & Tier-2 Recall Retention (\%) \\
 \midrule
-TabPFN-3.5 & T4\_GPU & 192.7 & 192.9 & 34,602 & 100.0 $\pm$ 0.0 \\
-TabPFN-3.5-Fast & T4\_GPU & 64.2 & 64.4 & 103,911 & 100.0 $\pm$ 0.0 \\
-XGBoost & T4\_GPU & 3.5 & 3.8 & 1,883,982 & 95.2 $\pm$ 4.7 \\
-LightGBM & T4\_GPU & 71.6 & 71.9 & 93,162 & 95.5 $\pm$ 4.1 \\
-CatBoost & T4\_GPU & 11.0 & 11.3 & 605,423 & 95.4 $\pm$ 4.5 \\
+TabPFN-3.5 & T4\_GPU & 188.1 & 190.2 & 35,451 & 94.7 $\pm$ 5.4 \\
+TabPFN-3.5-Fast & T4\_GPU & 65.8 & 67.4 & 101,342 & 94.9 $\pm$ 5.0 \\
+XGBoost & T4\_GPU & 2.9 & 3.2 & 2,285,931 & 95.4 $\pm$ 4.4 \\
+LightGBM & T4\_GPU & 30.4 & 33.1 & 219,206 & 95.3 $\pm$ 4.5 \\
+CatBoost & T4\_GPU & 4.2 & 4.7 & 1,567,461 & 95.3 $\pm$ 4.8 \\
 \bottomrule
 \end{tabular}
 \end{table}

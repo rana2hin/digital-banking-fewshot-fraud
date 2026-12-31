@@ -1,12 +1,26 @@
 {
   "project": "open_set_fewshot_banking_fraud",
+  "run_signature": "9206d116f0ab38a5",
   "fast_smoke": true,
   "mock_models": false,
-  "tier1_gated_tabpfn": true,
+  "eval_mode": "full_stream",
+  "tier1_gated_tabpfn": false,
   "tier1_forward_fraction": 0.15,
+  "tabpfn_max_ctx": 2000,
+  "tabpfn_n_estimators": 2,
+  "tabpfn_fast_n_estimators": 1,
+  "gbdt_weight_power": 0.75,
+  "k_values": [
+    0,
+    5,
+    20
+  ],
+  "seeds": [
+    11
+  ],
   "gpu_count": 2,
   "parallel_workers": 2,
   "total_runs": 45,
-  "elapsed_seconds": 168.02,
+  "elapsed_seconds": 182.81,
   "data_path": "/kaggle/input/digital-banking-fewshot-synthetic-ledger/digital_banking_ledger.parquet"
 }
