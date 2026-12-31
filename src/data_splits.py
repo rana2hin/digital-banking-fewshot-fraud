@@ -86,6 +86,21 @@ class SafeCategoricalEncoder:
             cat_arrays.append(encoded[:, None])
         return np.hstack([num] + cat_arrays)
 
+    def numpy_to_lightgbm(self, X_np: np.ndarray) -> np.ndarray:
+        """Convert encoder float32 NumPy matrix for LightGBM native categoricals (-1 -> NaN)."""
+        X_lgb = np.array(X_np, dtype=np.float32, copy=True)
+        for idx in CAT_FEATURE_INDICES:
+            col = X_lgb[:, idx]
+            col[col < 0] = np.nan
+        return X_lgb
+
+    def transform_catboost(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Return DataFrame with float32 numerics and string categoricals for CatBoost."""
+        out = df[NUMERIC_FEATURES].astype(np.float32).copy()
+        for col in self.cat_cols:
+            out[col] = df[col].astype(str)
+        return out
+
     def transform_dataframe(self, df: pd.DataFrame) -> pd.DataFrame:
         """Return DataFrame with numeric float32 cols and pandas category dtype for cat_cols."""
         out = df[NUMERIC_FEATURES].astype(np.float32).copy()
@@ -108,10 +123,11 @@ class WaveEpisode:
 
 
 def load_ledger(data_path: str) -> pd.DataFrame:
-    """Load synthetic banking ledger and enforce chronological sorting."""
+    """Load synthetic banking ledger and enforce deterministic chronological sorting."""
     df = pd.read_parquet(data_path)
     df["timestamp"] = pd.to_datetime(df["timestamp"])
-    df = df.sort_values("timestamp", kind="mergesort").reset_index(drop=True)
+    sort_cols = ["timestamp"] + [c for c in ("account_id", "txn_id") if c in df.columns]
+    df = df.sort_values(sort_cols, kind="mergesort").reset_index(drop=True)
     missing = [c for c in ALL_FEATURES + ["label_class", "day_index", "sequence_id"] if c not in df.columns]
     if missing:
         raise ValueError(f"Ledger missing required columns: {missing}")
@@ -162,7 +178,7 @@ def build_prior_wave_pool(
         if len(cand) <= cap_per_wave:
             chunks.append(cand)
         else:
-            # Prefer recent confirmed examples from the prior wave
+            # Seeded subsample without replacement from the prior wave's confirmed history
             idx = rng.choice(len(cand), size=cap_per_wave, replace=False)
             chunks.append(cand.iloc[np.sort(idx)])
     return pd.concat(chunks, ignore_index=True) if chunks else df.iloc[0:0].copy()
@@ -269,9 +285,10 @@ def build_tabpfn_context(
     base_train_df: pd.DataFrame,
     prior_wave_df: pd.DataFrame,
     support_wave_df: pd.DataFrame,
-    max_ctx: int = 8000,
+    max_ctx: int = 4000,
     known_cap_per_class: int = 400,
     seed: int = 11,
+    prior_wave_prevalence: dict[int, float] | None = None,
 ) -> tuple[pd.DataFrame, dict[int, float], dict[int, float]]:
     """
     Build stratified TabPFN context window with:
@@ -283,12 +300,18 @@ def build_tabpfn_context(
     rng = np.random.default_rng(seed * 733 + max_ctx)
     full_hist = pd.concat([base_train_df, prior_wave_df], ignore_index=True)
 
-    # Estimate true banking class priors on full history
-    hist_counts = full_hist["label_class"].value_counts().to_dict()
-    total_hist = float(len(full_hist))
+    # Estimate true banking class priors strictly causally from base_train + prior active windows
+    base_counts = base_train_df["label_class"].value_counts().to_dict()
+    total_base = float(len(base_train_df))
     pi_true: dict[int, float] = {
-        int(c): float(cnt) / total_hist for c, cnt in hist_counts.items()
+        int(c): float(cnt) / total_base for c, cnt in base_counts.items()
     }
+    if len(prior_wave_df) > 0:
+        for pid in sorted(int(c) for c in prior_wave_df["label_class"].unique() if c > 0):
+            if prior_wave_prevalence and pid in prior_wave_prevalence:
+                pi_true[pid] = float(prior_wave_prevalence[pid])
+            else:
+                pi_true[pid] = 0.004
 
     selected_parts: list[pd.DataFrame] = []
 
@@ -298,9 +321,10 @@ def build_tabpfn_context(
         w_cid = int(support_wave_df["label_class"].iloc[0])
         # Conservative small prior for newly onboarded emerging threat (~0.4%)
         pi_true[w_cid] = 0.004
-        # Renormalize pi_true
-        s_pi = sum(pi_true.values())
-        pi_true = {c: v / s_pi for c, v in pi_true.items()}
+
+    # Renormalize pi_true cleanly to sum to 1.0
+    s_pi = sum(pi_true.values())
+    pi_true = {c: v / s_pi for c, v in pi_true.items()}
 
     # 2. Known attack classes (1, 2, 3 + prior onboarded waves)
     known_attack_classes = sorted([c for c in full_hist["label_class"].unique() if c > 0])

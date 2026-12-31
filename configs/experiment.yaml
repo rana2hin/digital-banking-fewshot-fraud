@@ -17,16 +17,19 @@ few_shot:
   eval_horizon_hours: 72
 
 models:
-  tabpfn_max_ctx: 6000
+  tabpfn_max_ctx: 4000
   tabpfn_smoke_ctx: 2000
   tabpfn_n_estimators_full: 4
   tabpfn_n_estimators_smoke: 2
   tabpfn_fast_n_estimators_full: 2
   tabpfn_fast_n_estimators_smoke: 1
+  tabpfn_chunk_size_cuda: 4096
   gbdt_early_stopping: 35
+  gbdt_weight_power: 0.75
   run_context_matched_gbdt_ablation: true
 
 calibration:
+  eval_mode: "full_stream"  # "full_stream" (symmetric 100% stream) or "tier2_gated" (all 5 models gated)
   fpr_targets: [0.005, 0.01]
   openset_known_quantile_conf: 0.10
   openset_known_quantile_entropy: 0.90

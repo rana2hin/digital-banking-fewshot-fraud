@@ -52,7 +52,8 @@ def compute_conditional_uncertainty(
     atk_indices = [i for i, c in enumerate(active_classes) if c > 0]
     atk_classes = [active_classes[i] for i in atk_indices]
     p_atk = np.clip(proba[:, atk_indices], 0.0, 1.0)
-    denom = np.sum(p_atk, axis=1, keepdims=True) + 1e-12
+    raw_sum = np.sum(p_atk, axis=1, keepdims=True)
+    denom = raw_sum + 1e-12
     cond = p_atk / denom
     peak_conf = np.max(cond, axis=1)
     n_atk = len(atk_classes)
@@ -61,6 +62,10 @@ def compute_conditional_uncertainty(
     else:
         ent = -np.sum(cond * np.log(np.clip(cond, 1e-12, 1.0)), axis=1)
         norm_entropy = ent / np.log(float(n_atk))
+        # Rows with zero attack mass (e.g., Tier-1 skipped) carry no class-attribution certainty
+        zero_mass = raw_sum[:, 0] <= 1e-11
+        if np.any(zero_mass):
+            norm_entropy[zero_mass] = 1.0
     return cond, peak_conf, norm_entropy, atk_classes
 
 

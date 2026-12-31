@@ -9,7 +9,7 @@ from pathlib import Path
 from kaggle_secrets import UserSecretsClient
 
 REPO_SLUG = "rana2hin/digital-banking-fewshot-fraud"
-WORK_REPO = Path("/kaggle/working/repo")
+WORK_REPO = Path("/tmp/repo")
 DATA_PATH = Path(
     "/kaggle/input/digital-banking-fewshot-synthetic-ledger/digital_banking_ledger.parquet"
 )
@@ -49,7 +49,15 @@ def _clone_latest_repo(gh_pat: str | None) -> None:
 
 def main() -> None:
     secrets = UserSecretsClient()
-    os.environ["HF_TOKEN"] = secrets.get_secret("HF_TOKEN")
+    for secret_name in ("TABPFN_TOKEN", "HF_TOKEN"):
+        try:
+            val = secrets.get_secret(secret_name)
+            if val:
+                os.environ[secret_name] = val
+        except Exception:
+            pass
+    if not os.environ.get("TABPFN_TOKEN"):
+        raise RuntimeError("TABPFN_TOKEN is not loaded. Enable it in Kaggle Add-ons -> Secrets.")
     try:
         gh_pat = secrets.get_secret("GH_PAT")
     except Exception:

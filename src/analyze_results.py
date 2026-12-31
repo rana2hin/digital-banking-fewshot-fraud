@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 import matplotlib
@@ -80,23 +81,37 @@ def _compute_roc_pr_curves(y_bin: np.ndarray, scores: np.ndarray) -> tuple[np.nd
     return fpr, tpr, rec, prec
 
 
+def _primary_mask(df: pd.DataFrame) -> pd.Series:
+    return df["regime"] != "context_matched"
+
+
+def _fmt_ctx_label(ctx_val: int | None) -> str:
+    if not ctx_val:
+        return "ctx"
+    if ctx_val % 1000 == 0:
+        return f"{ctx_val // 1000}k ctx"
+    return f"{ctx_val} ctx"
+
+
 def generate_tables(
     bench_df: pd.DataFrame,
     lat_df: pd.DataFrame,
     tier2_df: pd.DataFrame,
     tables_dir: Path,
+    run_summary: dict | None = None,
 ) -> None:
-    primary = bench_df[bench_df["regime"].isin(["context_8k", "full_history"])].copy()
+    primary = bench_df[_primary_mask(bench_df)].copy()
     models_present = [m for m in MODEL_ORDER if m in primary["model"].unique()]
     k_vals = sorted(primary["k"].unique().tolist())
+    eval_mode = str((run_summary or {}).get("eval_mode", "full_stream"))
 
-    # Table 1: Binary Recall @ 0.5% / 1.0% FPR, PR-AUC, 72h Value Intercepted
+    # Table 1: Binary Recall @ 0.5% / 1.0% FPR, PR-AUC, 72h Value Intercepted & Exposure
     t1_rows = []
     for k in k_vals:
         sub_k = primary[primary["k"] == k]
         for m in models_present:
             sub = sub_k[sub_k["model"] == m]
-            t1_rows.append({
+            row_t1 = {
                 "Shots (k)": k,
                 "Model": m,
                 "Recall @ 0.5% FPR": _fmt_mean_std(sub["recall_at_0.5_fpr"], pct=True, decimals=1),
@@ -108,11 +123,16 @@ def generate_tables(
                 "72h Value Int. (BDT)": _fmt_mean_std(
                     sub["value_intercepted_72h_bdt_1.0"], pct=False, decimals=0
                 ),
-            })
+            }
+            if "wave_72h_total_bdt" in sub.columns:
+                row_t1["72h Exposure (BDT)"] = _fmt_mean_std(
+                    sub["wave_72h_total_bdt"], pct=False, decimals=0
+                )
+            t1_rows.append(row_t1)
     _write_csv_and_latex(
         pd.DataFrame(t1_rows),
         tables_dir / "table1_binary_72h",
-        "Binary Threat Interception at Fixed 0.5\\% / 1.0\\% FPR and 72-Hour Value Intercepted (Mean $\\pm$ SD across seeds and waves).",
+        f"Binary Threat Interception at Fixed 0.5\\% / 1.0\\% FPR and 72-Hour Value Intercepted ({eval_mode.replace('_', ' ')}, Mean $\\pm$ SD across seeds and waves).",
         "tab:binary_72h",
     )
 
@@ -150,7 +170,7 @@ def generate_tables(
     for m in models_present:
         m0 = sub_k0[sub_k0["model"] == m]
         mmax = sub_kmax[sub_kmax["model"] == m]
-        t3_rows.append({
+        row_t3 = {
             "Model": m,
             "Unknown Discovery Rate @ k=0 (%)": _fmt_mean_std(
                 m0["unknown_discovery_rate"], pct=True, decimals=1
@@ -158,10 +178,15 @@ def generate_tables(
             "Open-Set Entropy AUROC @ k=0": _fmt_mean_std(
                 m0["openset_entropy_auroc"], pct=False, decimals=3
             ),
-            f"Known Retention Delta F1 (k={max(k_vals)})": _fmt_mean_std(
-                mmax["known_retention_delta_f1"], pct=False, decimals=4
-            ),
-        })
+        }
+        if "openset_entropy_auroc_flagged" in m0.columns:
+            row_t3["Entropy AUROC (Flagged)"] = _fmt_mean_std(
+                m0["openset_entropy_auroc_flagged"], pct=False, decimals=3
+            )
+        row_t3[f"Known Retention Delta F1 (k={max(k_vals)})"] = _fmt_mean_std(
+            mmax["known_retention_delta_f1"], pct=False, decimals=4
+        )
+        t3_rows.append(row_t3)
     _write_csv_and_latex(
         pd.DataFrame(t3_rows),
         tables_dir / "table3_openset_retention",
@@ -170,6 +195,11 @@ def generate_tables(
     )
 
     # Table 4: Inference Latency & Two-Stage Tier-1 -> Tier-2 Throughput
+    ret_col_label = (
+        "Tier-1 Attack Capture (%)"
+        if eval_mode == "tier2_gated"
+        else "Tier-2 Recall Retention (%)"
+    )
     t4_rows = []
     for m in models_present:
         l_sub = lat_df[lat_df["model"] == m] if len(lat_df) > 0 else pd.DataFrame()
@@ -180,7 +210,7 @@ def generate_tables(
             "p50 (ms/1k)": f"{float(l_sub['median_ms_per_1k'].iloc[0]):.1f}" if len(l_sub) else "--",
             "p95 (ms/1k)": f"{float(l_sub['p95_ms_per_1k'].iloc[0]):.1f}" if len(l_sub) else "--",
             "Tier-2 Eff. TPS": f"{float(l_sub['tier2_effective_tps'].iloc[0]):,.0f}" if len(l_sub) else "--",
-            "Tier-2 Recall Retention (%)": (
+            ret_col_label: (
                 _fmt_mean_std(t2_sub["recall_retention_ratio"], pct=True, decimals=1)
                 if len(t2_sub)
                 else "--"
@@ -189,25 +219,29 @@ def generate_tables(
     _write_csv_and_latex(
         pd.DataFrame(t4_rows),
         tables_dir / "table4_latency_tier2",
-        "Inference Latency (p50, p95 ms per 1,000 Transactions) and Two-Stage Tier-1 $\\to$ Tier-2 Throughput & Recall Retention.",
+        "Isolated Inference Latency (p50, p95 ms per 1,000 Transactions) and Two-Stage Tier-1 $\\to$ Tier-2 Throughput.",
         "tab:latency_tier2",
     )
 
-    # Paired statistical significance summary: TabPFN-3.5 vs strongest GBDT
+    # Paired statistical significance summary: TabPFN-3.5 vs strongest GBDT per metric (k>0 for Macro-F1)
     sig_rows = []
     if "TabPFN-3.5" in models_present:
         gbdt_sub = primary[primary["model"].isin(["XGBoost", "LightGBM", "CatBoost"])]
         if len(gbdt_sub) > 0:
-            best_gbdt = gbdt_sub.groupby("model")["macro_f1_attacks"].mean().idxmax()
-            for k in k_vals:
-                a_df = primary[(primary["model"] == "TabPFN-3.5") & (primary["k"] == k)].sort_values(
-                    ["wave_class_id", "seed"]
-                )
-                b_df = primary[(primary["model"] == best_gbdt) & (primary["k"] == k)].sort_values(
-                    ["wave_class_id", "seed"]
-                )
-                if len(a_df) == len(b_df) and len(a_df) > 0:
-                    for metric in ["recall_at_1.0_fpr", "macro_f1_attacks", "value_intercepted_72h_pct_1.0"]:
+            for metric in ["recall_at_1.0_fpr", "macro_f1_attacks", "value_intercepted_72h_pct_1.0"]:
+                ref_df = gbdt_sub[gbdt_sub["k"] > 0] if (metric == "macro_f1_attacks" and (gbdt_sub["k"] > 0).any()) else gbdt_sub
+                means_by_model = ref_df.groupby("model")[metric].mean().dropna()
+                if len(means_by_model) == 0:
+                    continue
+                best_gbdt = str(means_by_model.idxmax())
+                for k in k_vals:
+                    a_df = primary[(primary["model"] == "TabPFN-3.5") & (primary["k"] == k)].sort_values(
+                        ["wave_class_id", "seed"]
+                    )
+                    b_df = primary[(primary["model"] == best_gbdt) & (primary["k"] == k)].sort_values(
+                        ["wave_class_id", "seed"]
+                    )
+                    if len(a_df) == len(b_df) and len(a_df) > 0:
                         stat = paired_significance(a_df[metric].to_numpy(), b_df[metric].to_numpy())
                         sig_rows.append({
                             "k": k,
@@ -224,6 +258,7 @@ def generate_figures(
     lat_df: pd.DataFrame,
     preds_dir: Path,
     figures_dir: Path,
+    run_summary: dict | None = None,
 ) -> None:
     plt.rcParams.update({
         "font.family": "DejaVu Sans",
@@ -236,9 +271,10 @@ def generate_figures(
         "grid.color": "#CCCCCC",
     })
 
-    primary = bench_df[bench_df["regime"].isin(["context_8k", "full_history"])].copy()
+    primary = bench_df[_primary_mask(bench_df)].copy()
     models_present = [m for m in MODEL_ORDER if m in primary["model"].unique()]
     k_vals = sorted(primary["k"].unique().tolist())
+    ctx_label = _fmt_ctx_label((run_summary or {}).get("tabpfn_max_ctx"))
 
     # ------------------------------------------------------------------
     # Fig 1: 2-panel Few-Shot Curves (Binary Recall @ 1% FPR & Macro-F1)
@@ -509,7 +545,7 @@ def generate_figures(
     sub_abl = bench_df[bench_df["k"] == k_abl]
     bar_labels, bar_vals, bar_colors = [], [], []
     if "TabPFN-3.5" in sub_abl["model"].unique():
-        bar_labels.append("TabPFN-3.5\n(8k ctx)")
+        bar_labels.append(f"TabPFN-3.5\n({ctx_label})")
         bar_vals.append(float(sub_abl[sub_abl["model"] == "TabPFN-3.5"]["macro_f1_attacks"].mean()))
         bar_colors.append(PALETTE["TabPFN-3.5"])
     for m in ["XGBoost", "LightGBM", "CatBoost"]:
@@ -520,7 +556,7 @@ def generate_figures(
             bar_colors.append(PALETTE[m])
         cm = sub_abl[(sub_abl["model"] == m) & (sub_abl["regime"] == "context_matched")]
         if len(cm) > 0:
-            bar_labels.append(f"{m}\n(8k ctx)")
+            bar_labels.append(f"{m}\n({ctx_label})")
             bar_vals.append(float(cm["macro_f1_attacks"].mean()))
             bar_colors.append("#95A5A6")
 
@@ -609,9 +645,11 @@ def run_analysis(input_dir: Path, output_dir: Path) -> None:
     lat_df = pd.read_csv(lat_path) if lat_path.exists() else pd.DataFrame()
     t2_path = metrics_dir / "tier2_simulation.csv"
     tier2_df = pd.read_csv(t2_path) if t2_path.exists() else pd.DataFrame()
+    summary_path = metrics_dir / "run_summary.json"
+    run_summary = json.loads(summary_path.read_text(encoding="utf-8")) if summary_path.exists() else None
 
-    generate_tables(bench_df, lat_df, tier2_df, tables_dir)
-    generate_figures(bench_df, lat_df, preds_dir, figures_dir)
+    generate_tables(bench_df, lat_df, tier2_df, tables_dir, run_summary=run_summary)
+    generate_figures(bench_df, lat_df, preds_dir, figures_dir, run_summary=run_summary)
     print(f"Exported 4 tables (.csv/.tex) to {tables_dir} and 8 figures (.png/.pdf) to {figures_dir}")
 
 

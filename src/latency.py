@@ -34,23 +34,39 @@ def profile_model_latency(
     batch_size = 1000 if use_cuda else 250
     rng = np.random.default_rng(seed)
 
-    # Pre-sample and pre-encode batches so DataFrame slicing/encoding is excluded from timing
+    # Pre-sample and pre-encode batches so DataFrame/categorical encoding is excluded for ALL models
     batches = [
         sample_df.iloc[rng.integers(0, len(sample_df), size=batch_size)].reset_index(drop=True)
         for _ in range(n_warmup + n_batches)
     ]
     X_batches = [encoder.transform_numpy(b) for b in batches]
+    lgb_batches = [encoder.numpy_to_lightgbm(xb) for xb in X_batches]
+    cb_batches = [encoder.transform_catboost(b) for b in batches]
 
     for i in range(n_warmup):
         _sync_cuda_if_needed(use_cuda)
-        _ = model.predict_proba(batches[i], encoder, active_classes, X_test_np=X_batches[i])
+        _ = model.predict_proba(
+            batches[i],
+            encoder,
+            active_classes,
+            X_test_np=X_batches[i],
+            X_test_lgb=lgb_batches[i],
+            X_test_cb=cb_batches[i],
+        )
         _sync_cuda_if_needed(use_cuda)
 
     times_ms_per_1k: list[float] = []
     for i in range(n_warmup, n_warmup + n_batches):
         _sync_cuda_if_needed(use_cuda)
         t0 = time.perf_counter()
-        _ = model.predict_proba(batches[i], encoder, active_classes, X_test_np=X_batches[i])
+        _ = model.predict_proba(
+            batches[i],
+            encoder,
+            active_classes,
+            X_test_np=X_batches[i],
+            X_test_lgb=lgb_batches[i],
+            X_test_cb=cb_batches[i],
+        )
         _sync_cuda_if_needed(use_cuda)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         times_ms_per_1k.append(elapsed_ms * (1000.0 / float(batch_size)))

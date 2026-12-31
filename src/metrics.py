@@ -111,9 +111,16 @@ def evaluate_episode(
         os_mask = wave_mask | known_mask
         os_y = (y_true_full[os_mask] == wave_class_id).astype(np.int8)
         os_ent_auroc = roc_auc_binary(os_y, norm_ent_full[os_mask])
+        os_flagged_mask = os_mask & flag_10
+        if np.any(os_flagged_mask & wave_mask) and np.any(os_flagged_mask & known_mask):
+            os_y_f = (y_true_full[os_flagged_mask] == wave_class_id).astype(np.int8)
+            os_ent_auroc_flagged = roc_auc_binary(os_y_f, norm_ent_full[os_flagged_mask])
+        else:
+            os_ent_auroc_flagged = float("nan")
     else:
         unknown_disc_rate = float("nan")
         os_ent_auroc = float("nan")
+        os_ent_auroc_flagged = float("nan")
 
     return {
         "recall_at_0.5_fpr": rec_05_all,
@@ -133,6 +140,7 @@ def evaluate_episode(
         "wave_recall_multiclass": wave_recall_mc,
         "unknown_discovery_rate": unknown_disc_rate,
         "openset_entropy_auroc": os_ent_auroc,
+        "openset_entropy_auroc_flagged": os_ent_auroc_flagged,
         "n_eval_rows": int(len(y_true_full)),
         "n_wave_eval_rows": int(np.sum(wave_mask)),
         "n_wave_72h_rows": int(np.sum(w72_mask)),
