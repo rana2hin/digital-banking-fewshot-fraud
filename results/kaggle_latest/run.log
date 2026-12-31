@@ -1,119 +1,510 @@
 [1/5] Loading ledger, exporting timeline & fitting Tier-1 cache once/seed from /kaggle/input/digital-banking-fewshot-synthetic-ledger/digital_banking_ledger.parquet ...
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
 [2/5] Pre-warming TabPFN-3.5 / 3.5-Fast cache on GPU:0 (detected 2 GPU(s)) ...
-[3/5] Dispatching 3 (wave, seed) tasks across 2 pinned worker(s) (gpus=2, threads/worker=2, eval_mode=full_stream, ctx=2000, n_est=2/1, w_pow=0.75, k=[0, 5, 20], mock=False) ...
-  [WORKER INIT] Pinned PID=160 -> GPU:1 (threads=2, ledger loaded once)
-  [WORKER INIT] Pinned PID=163 -> GPU:0 (threads=2, ledger loaded once)
-    [GPU:0] Peak VRAM after first TabPFN-3.5 episode: 2133 MB (ctx=2000, chunk=4096, n_est=2)
-    [GPU:0 | wave3_dormant_drain | s11 | k= 0 | TabPFN-3.5      (full)] fit= 5.2s pred= 5.8s | Rec@1%= 93.5% | F1=0.871
-    [GPU:1] Peak VRAM after first TabPFN-3.5 episode: 2133 MB (ctx=2000, chunk=4096, n_est=2)
-    [GPU:1 | wave1_mfs_layering | s11 | k= 0 | TabPFN-3.5      (full)] fit= 5.2s pred= 5.9s | Rec@1%= 89.0% | F1=0.933
-    [GPU:0 | wave3_dormant_drain | s11 | k= 0 | TabPFN-3.5-Fast (full)] fit= 0.5s pred= 2.0s | Rec@1%= 94.9% | F1=0.838
-    [GPU:1 | wave1_mfs_layering | s11 | k= 0 | TabPFN-3.5-Fast (full)] fit= 0.5s pred= 2.0s | Rec@1%= 92.3% | F1=0.980
-    [GPU:1 | wave1_mfs_layering | s11 | k= 0 | XGBoost         (full)] fit= 1.6s pred= 0.0s | Rec@1%= 86.3% | F1=0.948
-    [GPU:0 | wave3_dormant_drain | s11 | k= 0 | XGBoost         (full)] fit= 2.2s pred= 0.1s | Rec@1%= 91.0% | F1=0.851
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [GPU:1 | wave1_mfs_layering | s11 | k= 0 | LightGBM        (full)] fit= 6.5s pred= 1.2s | Rec@1%= 90.7% | F1=0.958
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [GPU:1 | wave1_mfs_layering | s11 | k= 0 | CatBoost        (full)] fit= 3.8s pred= 0.1s | Rec@1%= 85.9% | F1=0.962
-    [GPU:0 | wave3_dormant_drain | s11 | k= 0 | LightGBM        (full)] fit= 9.4s pred= 2.9s | Rec@1%= 94.9% | F1=0.777
-    [GPU:0 | wave3_dormant_drain | s11 | k= 0 | CatBoost        (full)] fit= 3.0s pred= 0.1s | Rec@1%= 84.9% | F1=0.796
-    [GPU:1 | wave1_mfs_layering | s11 | k= 5 | TabPFN-3.5      (full)] fit= 1.6s pred= 5.8s | Rec@1%= 97.2% | F1=0.825
-    [GPU:1 | wave1_mfs_layering | s11 | k= 5 | TabPFN-3.5-Fast (full)] fit= 0.5s pred= 1.9s | Rec@1%= 96.7% | F1=0.835
-    [GPU:0 | wave3_dormant_drain | s11 | k= 5 | TabPFN-3.5      (full)] fit= 1.4s pred= 5.7s | Rec@1%= 99.5% | F1=0.814
-    [GPU:1 | wave1_mfs_layering | s11 | k= 5 | XGBoost         (full)] fit= 1.3s pred= 0.1s | Rec@1%= 97.0% | F1=0.794
-    [GPU:0 | wave3_dormant_drain | s11 | k= 5 | TabPFN-3.5-Fast (full)] fit= 0.6s pred= 2.0s | Rec@1%= 99.7% | F1=0.810
-    [GPU:0 | wave3_dormant_drain | s11 | k= 5 | XGBoost         (full)] fit= 2.3s pred= 0.1s | Rec@1%= 96.6% | F1=0.699
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [GPU:1 | wave1_mfs_layering | s11 | k= 5 | LightGBM        (full)] fit= 5.8s pred= 2.0s | Rec@1%= 97.5% | F1=0.729
-    [GPU:1 | wave1_mfs_layering | s11 | k= 5 | CatBoost        (full)] fit= 2.4s pred= 0.1s | Rec@1%= 96.7% | F1=0.807
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [GPU:1 | wave1_mfs_layering | s11 | k=20 | TabPFN-3.5      (full)] fit= 1.6s pred= 5.9s | Rec@1%= 98.5% | F1=0.853
-    [GPU:0 | wave3_dormant_drain | s11 | k= 5 | LightGBM        (full)] fit=10.0s pred= 3.0s | Rec@1%= 98.5% | F1=0.587
-    [GPU:1 | wave1_mfs_layering | s11 | k=20 | TabPFN-3.5-Fast (full)] fit= 0.6s pred= 2.1s | Rec@1%= 98.2% | F1=0.868
-    [GPU:0 | wave3_dormant_drain | s11 | k= 5 | CatBoost        (full)] fit= 2.8s pred= 0.1s | Rec@1%= 95.6% | F1=0.679
-    [GPU:1 | wave1_mfs_layering | s11 | k=20 | XGBoost         (full)] fit= 1.4s pred= 0.1s | Rec@1%= 97.2% | F1=0.832
-    [GPU:0 | wave3_dormant_drain | s11 | k=20 | TabPFN-3.5      (full)] fit= 1.4s pred= 5.9s | Rec@1%= 99.7% | F1=0.809
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [GPU:1 | wave1_mfs_layering | s11 | k=20 | LightGBM        (full)] fit= 5.9s pred= 2.1s | Rec@1%= 98.0% | F1=0.800
-    [GPU:0 | wave3_dormant_drain | s11 | k=20 | TabPFN-3.5-Fast (full)] fit= 0.6s pred= 2.0s | Rec@1%= 99.5% | F1=0.834
-    [GPU:1 | wave1_mfs_layering | s11 | k=20 | CatBoost        (full)] fit= 2.4s pred= 0.1s | Rec@1%= 96.7% | F1=0.858
-    [GPU:1] Completed wave1_mfs_layering seed=11 (15 runs) in 73.5s
-    [GPU:0 | wave3_dormant_drain | s11 | k=20 | XGBoost         (full)] fit= 2.4s pred= 0.1s | Rec@1%= 99.4% | F1=0.727
-    [GPU:1 | wave2_threshold_probe | s11 | k= 0 | TabPFN-3.5      (full)] fit= 1.5s pred= 6.1s | Rec@1%= 84.5% | F1=0.802
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [GPU:1 | wave2_threshold_probe | s11 | k= 0 | TabPFN-3.5-Fast (full)] fit= 0.6s pred= 2.1s | Rec@1%= 84.1% | F1=0.809
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [GPU:1 | wave2_threshold_probe | s11 | k= 0 | XGBoost         (full)] fit= 1.5s pred= 0.1s | Rec@1%= 80.6% | F1=0.890
-    [GPU:0 | wave3_dormant_drain | s11 | k=20 | LightGBM        (full)] fit= 9.3s pred= 3.1s | Rec@1%= 99.1% | F1=0.675
-    [GPU:0 | wave3_dormant_drain | s11 | k=20 | CatBoost        (full)] fit= 3.0s pred= 0.1s | Rec@1%= 98.3% | F1=0.709
-    [GPU:0] Completed wave3_dormant_drain seed=11 (15 runs) in 90.1s
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [GPU:1 | wave2_threshold_probe | s11 | k= 0 | LightGBM        (full)] fit= 6.0s pred= 1.7s | Rec@1%= 82.9% | F1=0.881
-    [GPU:1 | wave2_threshold_probe | s11 | k= 0 | CatBoost        (full)] fit= 2.3s pred= 0.1s | Rec@1%= 76.0% | F1=0.858
-    [GPU:1 | wave2_threshold_probe | s11 | k= 5 | TabPFN-3.5      (full)] fit= 1.2s pred= 5.8s | Rec@1%= 95.9% | F1=0.833
-    [GPU:1 | wave2_threshold_probe | s11 | k= 5 | TabPFN-3.5-Fast (full)] fit= 0.5s pred= 2.0s | Rec@1%= 95.7% | F1=0.809
-    [GPU:1 | wave2_threshold_probe | s11 | k= 5 | XGBoost         (full)] fit= 1.5s pred= 0.1s | Rec@1%= 87.2% | F1=0.694
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [GPU:1 | wave2_threshold_probe | s11 | k= 5 | LightGBM        (full)] fit= 5.0s pred= 1.9s | Rec@1%= 87.0% | F1=0.642
-    [GPU:1 | wave2_threshold_probe | s11 | k= 5 | CatBoost        (full)] fit= 2.4s pred= 0.1s | Rec@1%= 83.8% | F1=0.718
-    [GPU:1 | wave2_threshold_probe | s11 | k=20 | TabPFN-3.5      (full)] fit= 1.3s pred= 6.0s | Rec@1%= 99.1% | F1=0.889
-    [GPU:1 | wave2_threshold_probe | s11 | k=20 | TabPFN-3.5-Fast (full)] fit= 0.5s pred= 2.0s | Rec@1%= 98.0% | F1=0.826
-    [GPU:1 | wave2_threshold_probe | s11 | k=20 | XGBoost         (full)] fit= 1.6s pred= 0.1s | Rec@1%= 94.1% | F1=0.694
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [GPU:1 | wave2_threshold_probe | s11 | k=20 | LightGBM        (full)] fit= 5.1s pred= 2.1s | Rec@1%= 93.5% | F1=0.662
-    [GPU:1 | wave2_threshold_probe | s11 | k=20 | CatBoost        (full)] fit= 2.3s pred= 0.1s | Rec@1%= 94.6% | F1=0.727
-    [GPU:1] Completed wave2_threshold_probe seed=11 (15 runs) in 66.1s
+[3/5] Dispatching 15 (wave, seed) tasks across 2 pinned worker(s) (gpus=2, threads/worker=2, eval_mode=full_stream, ctx=4000, n_est=4/2, w_pow=0.75, k=[0, 5, 10, 20], mock=False) ...
+  [WORKER INIT] Pinned PID=161 -> GPU:0 (threads=2, ledger loaded once)
+  [WORKER INIT] Pinned PID=164 -> GPU:1 (threads=2, ledger loaded once)
+    [GPU:1] Peak VRAM after first TabPFN-3.5 episode: 3453 MB (ctx=4000, chunk=4096, n_est=4)
+    [GPU:1 | wave3_dormant_drain | s11 | k= 0 | TabPFN-3.5      (full)] fit= 6.4s pred=13.6s | Rec@1%= 96.5% | F1=0.894
+    [GPU:0] Peak VRAM after first TabPFN-3.5 episode: 3453 MB (ctx=4000, chunk=4096, n_est=4)
+    [GPU:0 | wave1_mfs_layering | s11 | k= 0 | TabPFN-3.5      (full)] fit= 6.5s pred=13.8s | Rec@1%= 93.8% | F1=0.973
+    [GPU:1 | wave3_dormant_drain | s11 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.3s | Rec@1%= 95.9% | F1=0.888
+    [GPU:0 | wave1_mfs_layering | s11 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.3s | Rec@1%= 93.4% | F1=0.979
+    [GPU:0 | wave1_mfs_layering | s11 | k= 0 | XGBoost         (full)] fit= 1.8s pred= 0.1s | Rec@1%= 86.8% | F1=0.950
+    [GPU:1 | wave3_dormant_drain | s11 | k= 0 | XGBoost         (full)] fit= 2.7s pred= 0.1s | Rec@1%= 92.1% | F1=0.843
+    [GPU:0 | wave1_mfs_layering | s11 | k= 0 | LightGBM        (full)] fit= 6.7s pred= 1.3s | Rec@1%= 89.6% | F1=0.960
+    [GPU:0 | wave1_mfs_layering | s11 | k= 0 | CatBoost        (full)] fit= 4.8s pred= 0.1s | Rec@1%= 85.7% | F1=0.959
+    [GPU:0 | wave1_mfs_layering | s11 | k= 0 | XGBoost         (ctx )] fit= 1.3s pred= 0.1s | Rec@1%= 85.7% | F1=0.920
+    [GPU:1 | wave3_dormant_drain | s11 | k= 0 | LightGBM        (full)] fit=12.1s pred= 3.2s | Rec@1%= 95.1% | F1=0.815
+    [GPU:0 | wave1_mfs_layering | s11 | k= 0 | LightGBM        (ctx )] fit= 1.7s pred= 1.4s | Rec@1%= 87.4% | F1=0.960
+    [GPU:1 | wave3_dormant_drain | s11 | k= 0 | CatBoost        (full)] fit= 4.6s pred= 0.1s | Rec@1%= 84.6% | F1=0.831
+    [GPU:0 | wave1_mfs_layering | s11 | k= 0 | CatBoost        (ctx )] fit= 3.8s pred= 0.1s | Rec@1%= 83.7% | F1=0.938
+    [GPU:1 | wave3_dormant_drain | s11 | k= 0 | XGBoost         (ctx )] fit= 1.8s pred= 0.1s | Rec@1%= 87.9% | F1=0.846
+    [GPU:1 | wave3_dormant_drain | s11 | k= 0 | LightGBM        (ctx )] fit= 2.1s pred= 3.2s | Rec@1%= 93.1% | F1=0.786
+    [GPU:1 | wave3_dormant_drain | s11 | k= 0 | CatBoost        (ctx )] fit= 3.2s pred= 0.1s | Rec@1%= 85.9% | F1=0.861
+    [GPU:0 | wave1_mfs_layering | s11 | k= 5 | TabPFN-3.5      (full)] fit= 2.8s pred=13.7s | Rec@1%= 98.2% | F1=0.835
+    [GPU:0 | wave1_mfs_layering | s11 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.2s | Rec@1%= 97.7% | F1=0.859
+    [GPU:0 | wave1_mfs_layering | s11 | k= 5 | XGBoost         (full)] fit= 1.5s pred= 0.1s | Rec@1%= 96.7% | F1=0.803
+    [GPU:1 | wave3_dormant_drain | s11 | k= 5 | TabPFN-3.5      (full)] fit= 2.8s pred=13.7s | Rec@1%= 99.8% | F1=0.805
+    [GPU:1 | wave3_dormant_drain | s11 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.5s | Rec@1%= 99.8% | F1=0.753
+    [GPU:0 | wave1_mfs_layering | s11 | k= 5 | LightGBM        (full)] fit= 7.0s pred= 2.4s | Rec@1%= 97.7% | F1=0.735
+    [GPU:0 | wave1_mfs_layering | s11 | k= 5 | CatBoost        (full)] fit= 3.2s pred= 0.1s | Rec@1%= 97.0% | F1=0.814
+    [GPU:1 | wave3_dormant_drain | s11 | k= 5 | XGBoost         (full)] fit= 3.9s pred= 0.1s | Rec@1%= 97.6% | F1=0.708
+    [GPU:0 | wave1_mfs_layering | s11 | k= 5 | XGBoost         (ctx )] fit= 1.3s pred= 0.1s | Rec@1%= 96.2% | F1=0.820
+    [GPU:0 | wave1_mfs_layering | s11 | k= 5 | LightGBM        (ctx )] fit= 1.4s pred= 2.3s | Rec@1%= 96.7% | F1=0.764
+    [GPU:0 | wave1_mfs_layering | s11 | k= 5 | CatBoost        (ctx )] fit= 3.6s pred= 0.1s | Rec@1%= 95.0% | F1=0.804
+    [GPU:1 | wave3_dormant_drain | s11 | k= 5 | LightGBM        (full)] fit=12.5s pred= 4.0s | Rec@1%= 98.8% | F1=0.602
+    [GPU:1 | wave3_dormant_drain | s11 | k= 5 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 95.6% | F1=0.682
+    [GPU:1 | wave3_dormant_drain | s11 | k= 5 | XGBoost         (ctx )] fit= 1.9s pred= 0.1s | Rec@1%= 92.7% | F1=0.730
+    [GPU:0 | wave1_mfs_layering | s11 | k=10 | TabPFN-3.5      (full)] fit= 3.1s pred=14.2s | Rec@1%= 98.7% | F1=0.834
+    [GPU:1 | wave3_dormant_drain | s11 | k= 5 | LightGBM        (ctx )] fit= 2.3s pred= 3.5s | Rec@1%= 93.0% | F1=0.669
+    [GPU:1 | wave3_dormant_drain | s11 | k= 5 | CatBoost        (ctx )] fit= 3.6s pred= 0.1s | Rec@1%= 94.4% | F1=0.699
+    [GPU:0 | wave1_mfs_layering | s11 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.5s | Rec@1%= 98.5% | F1=0.867
+    [GPU:0 | wave1_mfs_layering | s11 | k=10 | XGBoost         (full)] fit= 1.9s pred= 0.1s | Rec@1%= 98.2% | F1=0.819
+    [GPU:0 | wave1_mfs_layering | s11 | k=10 | LightGBM        (full)] fit= 7.5s pred= 2.6s | Rec@1%= 98.5% | F1=0.764
+    [GPU:0 | wave1_mfs_layering | s11 | k=10 | CatBoost        (full)] fit= 3.4s pred= 0.1s | Rec@1%= 97.7% | F1=0.875
+    [GPU:0 | wave1_mfs_layering | s11 | k=10 | XGBoost         (ctx )] fit= 1.2s pred= 0.1s | Rec@1%= 97.7% | F1=0.832
+    [GPU:1 | wave3_dormant_drain | s11 | k=10 | TabPFN-3.5      (full)] fit= 2.9s pred=14.6s | Rec@1%= 99.7% | F1=0.835
+    [GPU:0 | wave1_mfs_layering | s11 | k=10 | LightGBM        (ctx )] fit= 1.6s pred= 2.2s | Rec@1%= 97.5% | F1=0.761
+    [GPU:1 | wave3_dormant_drain | s11 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.7s | Rec@1%= 99.7% | F1=0.849
+    [GPU:0 | wave1_mfs_layering | s11 | k=10 | CatBoost        (ctx )] fit= 3.1s pred= 0.1s | Rec@1%= 96.0% | F1=0.848
+    [GPU:1 | wave3_dormant_drain | s11 | k=10 | XGBoost         (full)] fit= 3.4s pred= 0.1s | Rec@1%= 98.6% | F1=0.722
+    [GPU:0 | wave1_mfs_layering | s11 | k=20 | TabPFN-3.5      (full)] fit= 3.0s pred=14.7s | Rec@1%= 98.5% | F1=0.850
+    [GPU:1 | wave3_dormant_drain | s11 | k=10 | LightGBM        (full)] fit=12.0s pred= 4.0s | Rec@1%= 98.9% | F1=0.662
+    [GPU:1 | wave3_dormant_drain | s11 | k=10 | CatBoost        (full)] fit= 4.0s pred= 0.1s | Rec@1%= 94.8% | F1=0.713
+    [GPU:0 | wave1_mfs_layering | s11 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.7s | Rec@1%= 97.7% | F1=0.858
+    [GPU:1 | wave3_dormant_drain | s11 | k=10 | XGBoost         (ctx )] fit= 1.9s pred= 0.1s | Rec@1%= 96.9% | F1=0.712
+    [GPU:0 | wave1_mfs_layering | s11 | k=20 | XGBoost         (full)] fit= 1.8s pred= 0.1s | Rec@1%= 97.2% | F1=0.836
+    [GPU:1 | wave3_dormant_drain | s11 | k=10 | LightGBM        (ctx )] fit= 2.3s pred= 3.8s | Rec@1%= 96.9% | F1=0.687
+    [GPU:1 | wave3_dormant_drain | s11 | k=10 | CatBoost        (ctx )] fit= 3.7s pred= 0.1s | Rec@1%= 95.9% | F1=0.718
+    [GPU:0 | wave1_mfs_layering | s11 | k=20 | LightGBM        (full)] fit= 7.9s pred= 3.0s | Rec@1%= 98.2% | F1=0.799
+    [GPU:0 | wave1_mfs_layering | s11 | k=20 | CatBoost        (full)] fit= 3.3s pred= 0.1s | Rec@1%= 97.2% | F1=0.863
+    [GPU:0 | wave1_mfs_layering | s11 | k=20 | XGBoost         (ctx )] fit= 1.1s pred= 0.1s | Rec@1%= 97.0% | F1=0.819
+    [GPU:0 | wave1_mfs_layering | s11 | k=20 | LightGBM        (ctx )] fit= 1.3s pred= 2.1s | Rec@1%= 97.2% | F1=0.802
+    [GPU:0 | wave1_mfs_layering | s11 | k=20 | CatBoost        (ctx )] fit= 2.9s pred= 0.1s | Rec@1%= 94.2% | F1=0.906
+    [GPU:0] Completed wave1_mfs_layering seed=11 (32 runs) in 191.8s
+    [GPU:1 | wave3_dormant_drain | s11 | k=20 | TabPFN-3.5      (full)] fit= 3.1s pred=15.0s | Rec@1%= 99.7% | F1=0.818
+    [GPU:1 | wave3_dormant_drain | s11 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.7s | Rec@1%= 99.5% | F1=0.849
+    [GPU:1 | wave3_dormant_drain | s11 | k=20 | XGBoost         (full)] fit= 2.7s pred= 0.1s | Rec@1%= 99.5% | F1=0.719
+    [GPU:0 | wave3_dormant_drain | s22 | k= 0 | TabPFN-3.5      (full)] fit= 3.1s pred=16.6s | Rec@1%= 95.8% | F1=0.895
+    [GPU:0 | wave3_dormant_drain | s22 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.2s pred= 5.1s | Rec@1%= 95.4% | F1=0.867
+    [GPU:0 | wave3_dormant_drain | s22 | k= 0 | XGBoost         (full)] fit= 2.8s pred= 0.1s | Rec@1%= 92.8% | F1=0.852
+    [GPU:1 | wave3_dormant_drain | s11 | k=20 | LightGBM        (full)] fit=11.2s pred= 4.4s | Rec@1%= 99.1% | F1=0.673
+    [GPU:1 | wave3_dormant_drain | s11 | k=20 | CatBoost        (full)] fit= 4.4s pred= 0.1s | Rec@1%= 99.1% | F1=0.715
+    [GPU:1 | wave3_dormant_drain | s11 | k=20 | XGBoost         (ctx )] fit= 2.1s pred= 0.1s | Rec@1%= 98.2% | F1=0.712
+    [GPU:1 | wave3_dormant_drain | s11 | k=20 | LightGBM        (ctx )] fit= 2.3s pred= 4.1s | Rec@1%= 98.0% | F1=0.672
+    [GPU:0 | wave3_dormant_drain | s22 | k= 0 | LightGBM        (full)] fit=11.1s pred= 4.0s | Rec@1%= 96.6% | F1=0.783
+    [GPU:1 | wave3_dormant_drain | s11 | k=20 | CatBoost        (ctx )] fit= 4.0s pred= 0.1s | Rec@1%= 97.4% | F1=0.715
+    [GPU:1] Completed wave3_dormant_drain seed=11 (32 runs) in 239.5s
+    [GPU:0 | wave3_dormant_drain | s22 | k= 0 | CatBoost        (full)] fit= 4.5s pred= 0.1s | Rec@1%= 85.2% | F1=0.816
+    [GPU:0 | wave3_dormant_drain | s22 | k= 0 | XGBoost         (ctx )] fit= 1.8s pred= 0.1s | Rec@1%= 90.7% | F1=0.864
+    [GPU:0 | wave3_dormant_drain | s22 | k= 0 | LightGBM        (ctx )] fit= 1.9s pred= 3.7s | Rec@1%= 91.7% | F1=0.783
+    [GPU:0 | wave3_dormant_drain | s22 | k= 0 | CatBoost        (ctx )] fit= 3.1s pred= 0.1s | Rec@1%= 84.9% | F1=0.839
+    [GPU:1 | wave3_dormant_drain | s33 | k= 0 | TabPFN-3.5      (full)] fit= 3.1s pred=14.9s | Rec@1%= 95.8% | F1=0.874
+    [GPU:1 | wave3_dormant_drain | s33 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.7s | Rec@1%= 96.1% | F1=0.902
+    [GPU:1 | wave3_dormant_drain | s33 | k= 0 | XGBoost         (full)] fit= 2.2s pred= 0.1s | Rec@1%= 92.5% | F1=0.871
+    [GPU:0 | wave3_dormant_drain | s22 | k= 5 | TabPFN-3.5      (full)] fit= 3.0s pred=15.1s | Rec@1%= 99.5% | F1=0.819
+    [GPU:0 | wave3_dormant_drain | s22 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.8s | Rec@1%= 99.7% | F1=0.801
+    [GPU:0 | wave3_dormant_drain | s22 | k= 5 | XGBoost         (full)] fit= 2.8s pred= 0.1s | Rec@1%= 98.5% | F1=0.718
+    [GPU:1 | wave3_dormant_drain | s33 | k= 0 | LightGBM        (full)] fit=10.0s pred= 4.1s | Rec@1%= 95.6% | F1=0.809
+    [GPU:1 | wave3_dormant_drain | s33 | k= 0 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 86.1% | F1=0.845
+    [GPU:1 | wave3_dormant_drain | s33 | k= 0 | XGBoost         (ctx )] fit= 1.9s pred= 0.1s | Rec@1%= 89.4% | F1=0.843
+    [GPU:1 | wave3_dormant_drain | s33 | k= 0 | LightGBM        (ctx )] fit= 2.0s pred= 3.7s | Rec@1%= 91.1% | F1=0.843
+    [GPU:1 | wave3_dormant_drain | s33 | k= 0 | CatBoost        (ctx )] fit= 3.7s pred= 0.1s | Rec@1%= 84.4% | F1=0.828
+    [GPU:0 | wave3_dormant_drain | s22 | k= 5 | LightGBM        (full)] fit=12.2s pred= 4.6s | Rec@1%= 99.1% | F1=0.578
+    [GPU:0 | wave3_dormant_drain | s22 | k= 5 | CatBoost        (full)] fit= 4.2s pred= 0.1s | Rec@1%= 93.4% | F1=0.687
+    [GPU:0 | wave3_dormant_drain | s22 | k= 5 | XGBoost         (ctx )] fit= 1.9s pred= 0.1s | Rec@1%= 94.6% | F1=0.736
+    [GPU:0 | wave3_dormant_drain | s22 | k= 5 | LightGBM        (ctx )] fit= 2.3s pred= 3.7s | Rec@1%= 95.3% | F1=0.643
+    [GPU:0 | wave3_dormant_drain | s22 | k= 5 | CatBoost        (ctx )] fit= 3.2s pred= 0.1s | Rec@1%= 93.6% | F1=0.698
+    [GPU:1 | wave3_dormant_drain | s33 | k= 5 | TabPFN-3.5      (full)] fit= 3.2s pred=15.5s | Rec@1%= 99.4% | F1=0.796
+    [GPU:1 | wave3_dormant_drain | s33 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.9s | Rec@1%= 99.3% | F1=0.787
+    [GPU:1 | wave3_dormant_drain | s33 | k= 5 | XGBoost         (full)] fit= 3.1s pred= 0.1s | Rec@1%= 95.4% | F1=0.730
+    [GPU:0 | wave3_dormant_drain | s22 | k=10 | TabPFN-3.5      (full)] fit= 3.2s pred=15.9s | Rec@1%= 99.5% | F1=0.808
+    [GPU:0 | wave3_dormant_drain | s22 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.9s | Rec@1%= 99.5% | F1=0.795
+    [GPU:1 | wave3_dormant_drain | s33 | k= 5 | LightGBM        (full)] fit=11.1s pred= 4.2s | Rec@1%= 98.2% | F1=0.658
+    [GPU:0 | wave3_dormant_drain | s22 | k=10 | XGBoost         (full)] fit= 3.1s pred= 0.1s | Rec@1%= 99.8% | F1=0.725
+    [GPU:1 | wave3_dormant_drain | s33 | k= 5 | CatBoost        (full)] fit= 4.2s pred= 0.1s | Rec@1%= 92.5% | F1=0.710
+    [GPU:1 | wave3_dormant_drain | s33 | k= 5 | XGBoost         (ctx )] fit= 1.9s pred= 0.1s | Rec@1%= 92.1% | F1=0.692
+    [GPU:1 | wave3_dormant_drain | s33 | k= 5 | LightGBM        (ctx )] fit= 2.3s pred= 4.0s | Rec@1%= 94.9% | F1=0.693
+    [GPU:1 | wave3_dormant_drain | s33 | k= 5 | CatBoost        (ctx )] fit= 3.6s pred= 0.1s | Rec@1%= 90.2% | F1=0.706
+    [GPU:0 | wave3_dormant_drain | s22 | k=10 | LightGBM        (full)] fit=11.5s pred= 4.5s | Rec@1%= 98.9% | F1=0.659
+    [GPU:0 | wave3_dormant_drain | s22 | k=10 | CatBoost        (full)] fit= 4.0s pred= 0.1s | Rec@1%= 97.3% | F1=0.694
+    [GPU:0 | wave3_dormant_drain | s22 | k=10 | XGBoost         (ctx )] fit= 1.9s pred= 0.1s | Rec@1%= 98.2% | F1=0.735
+    [GPU:0 | wave3_dormant_drain | s22 | k=10 | LightGBM        (ctx )] fit= 2.4s pred= 4.0s | Rec@1%= 98.5% | F1=0.676
+    [GPU:0 | wave3_dormant_drain | s22 | k=10 | CatBoost        (ctx )] fit= 3.1s pred= 0.1s | Rec@1%= 98.0% | F1=0.729
+    [GPU:1 | wave3_dormant_drain | s33 | k=10 | TabPFN-3.5      (full)] fit= 3.2s pred=14.8s | Rec@1%= 99.5% | F1=0.819
+    [GPU:1 | wave3_dormant_drain | s33 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.7s | Rec@1%= 99.4% | F1=0.827
+    [GPU:1 | wave3_dormant_drain | s33 | k=10 | XGBoost         (full)] fit= 3.2s pred= 0.1s | Rec@1%= 98.9% | F1=0.749
+    [GPU:0 | wave3_dormant_drain | s22 | k=20 | TabPFN-3.5      (full)] fit= 3.0s pred=15.4s | Rec@1%= 99.7% | F1=0.806
+    [GPU:0 | wave3_dormant_drain | s22 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.9s | Rec@1%= 99.5% | F1=0.797
+    [GPU:1 | wave3_dormant_drain | s33 | k=10 | LightGBM        (full)] fit=11.5s pred= 4.2s | Rec@1%= 99.2% | F1=0.658
+    [GPU:0 | wave3_dormant_drain | s22 | k=20 | XGBoost         (full)] fit= 2.8s pred= 0.1s | Rec@1%= 99.8% | F1=0.725
+    [GPU:1 | wave3_dormant_drain | s33 | k=10 | CatBoost        (full)] fit= 4.0s pred= 0.1s | Rec@1%= 98.0% | F1=0.713
+    [GPU:1 | wave3_dormant_drain | s33 | k=10 | XGBoost         (ctx )] fit= 2.1s pred= 0.1s | Rec@1%= 97.2% | F1=0.719
+    [GPU:1 | wave3_dormant_drain | s33 | k=10 | LightGBM        (ctx )] fit= 2.8s pred= 3.9s | Rec@1%= 96.9% | F1=0.701
+    [GPU:1 | wave3_dormant_drain | s33 | k=10 | CatBoost        (ctx )] fit= 3.7s pred= 0.1s | Rec@1%= 95.4% | F1=0.698
+    [GPU:0 | wave3_dormant_drain | s22 | k=20 | LightGBM        (full)] fit=12.5s pred= 4.9s | Rec@1%= 99.1% | F1=0.637
+    [GPU:0 | wave3_dormant_drain | s22 | k=20 | CatBoost        (full)] fit= 4.0s pred= 0.1s | Rec@1%= 99.1% | F1=0.697
+    [GPU:0 | wave3_dormant_drain | s22 | k=20 | XGBoost         (ctx )] fit= 2.0s pred= 0.1s | Rec@1%= 99.1% | F1=0.730
+    [GPU:0 | wave3_dormant_drain | s22 | k=20 | LightGBM        (ctx )] fit= 2.3s pred= 3.9s | Rec@1%= 98.8% | F1=0.655
+    [GPU:0 | wave3_dormant_drain | s22 | k=20 | CatBoost        (ctx )] fit= 3.4s pred= 0.1s | Rec@1%= 98.9% | F1=0.705
+    [GPU:0] Completed wave3_dormant_drain seed=22 (32 runs) in 243.7s
+    [GPU:1 | wave3_dormant_drain | s33 | k=20 | TabPFN-3.5      (full)] fit= 3.3s pred=15.2s | Rec@1%= 99.5% | F1=0.804
+    [GPU:1 | wave3_dormant_drain | s33 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.8s | Rec@1%= 99.5% | F1=0.816
+    [GPU:1 | wave3_dormant_drain | s33 | k=20 | XGBoost         (full)] fit= 2.7s pred= 0.1s | Rec@1%= 99.5% | F1=0.761
+    [GPU:0 | wave3_dormant_drain | s44 | k= 0 | TabPFN-3.5      (full)] fit= 3.0s pred=16.0s | Rec@1%= 96.1% | F1=0.893
+    [GPU:0 | wave3_dormant_drain | s44 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 5.0s | Rec@1%= 94.9% | F1=0.886
+    [GPU:1 | wave3_dormant_drain | s33 | k=20 | LightGBM        (full)] fit=11.7s pred= 4.4s | Rec@1%= 99.5% | F1=0.696
+    [GPU:0 | wave3_dormant_drain | s44 | k= 0 | XGBoost         (full)] fit= 2.7s pred= 0.1s | Rec@1%= 92.7% | F1=0.809
+    [GPU:1 | wave3_dormant_drain | s33 | k=20 | CatBoost        (full)] fit= 4.0s pred= 0.1s | Rec@1%= 98.8% | F1=0.712
+    [GPU:1 | wave3_dormant_drain | s33 | k=20 | XGBoost         (ctx )] fit= 2.2s pred= 0.1s | Rec@1%= 98.3% | F1=0.751
+    [GPU:1 | wave3_dormant_drain | s33 | k=20 | LightGBM        (ctx )] fit= 2.6s pred= 4.0s | Rec@1%= 98.0% | F1=0.704
+    [GPU:1 | wave3_dormant_drain | s33 | k=20 | CatBoost        (ctx )] fit= 3.5s pred= 0.1s | Rec@1%= 99.4% | F1=0.691
+    [GPU:1] Completed wave3_dormant_drain seed=33 (32 runs) in 239.3s
+    [GPU:0 | wave3_dormant_drain | s44 | k= 0 | LightGBM        (full)] fit=11.3s pred= 4.7s | Rec@1%= 95.8% | F1=0.772
+    [GPU:0 | wave3_dormant_drain | s44 | k= 0 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 87.6% | F1=0.803
+    [GPU:0 | wave3_dormant_drain | s44 | k= 0 | XGBoost         (ctx )] fit= 1.6s pred= 0.1s | Rec@1%= 90.6% | F1=0.848
+    [GPU:0 | wave3_dormant_drain | s44 | k= 0 | LightGBM        (ctx )] fit= 2.0s pred= 3.7s | Rec@1%= 91.8% | F1=0.797
+    [GPU:0 | wave3_dormant_drain | s44 | k= 0 | CatBoost        (ctx )] fit= 3.1s pred= 0.1s | Rec@1%= 90.8% | F1=0.818
+    [GPU:1 | wave3_dormant_drain | s55 | k= 0 | TabPFN-3.5      (full)] fit= 3.2s pred=15.4s | Rec@1%= 96.2% | F1=0.885
+    [GPU:1 | wave3_dormant_drain | s55 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.8s | Rec@1%= 97.2% | F1=0.852
+    [GPU:1 | wave3_dormant_drain | s55 | k= 0 | XGBoost         (full)] fit= 2.3s pred= 0.1s | Rec@1%= 92.1% | F1=0.866
+    [GPU:0 | wave3_dormant_drain | s44 | k= 5 | TabPFN-3.5      (full)] fit= 3.1s pred=15.6s | Rec@1%= 99.6% | F1=0.799
+    [GPU:0 | wave3_dormant_drain | s44 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.9s | Rec@1%= 99.3% | F1=0.808
+    [GPU:1 | wave3_dormant_drain | s55 | k= 0 | LightGBM        (full)] fit=10.3s pred= 4.2s | Rec@1%= 95.1% | F1=0.774
+    [GPU:0 | wave3_dormant_drain | s44 | k= 5 | XGBoost         (full)] fit= 3.3s pred= 0.1s | Rec@1%= 97.8% | F1=0.681
+    [GPU:1 | wave3_dormant_drain | s55 | k= 0 | CatBoost        (full)] fit= 3.7s pred= 0.1s | Rec@1%= 84.9% | F1=0.827
+    [GPU:1 | wave3_dormant_drain | s55 | k= 0 | XGBoost         (ctx )] fit= 1.9s pred= 0.1s | Rec@1%= 90.1% | F1=0.874
+    [GPU:1 | wave3_dormant_drain | s55 | k= 0 | LightGBM        (ctx )] fit= 2.3s pred= 3.7s | Rec@1%= 92.5% | F1=0.807
+    [GPU:1 | wave3_dormant_drain | s55 | k= 0 | CatBoost        (ctx )] fit= 3.6s pred= 0.1s | Rec@1%= 86.5% | F1=0.837
+    [GPU:0 | wave3_dormant_drain | s44 | k= 5 | LightGBM        (full)] fit=12.3s pred= 4.3s | Rec@1%= 98.5% | F1=0.623
+    [GPU:0 | wave3_dormant_drain | s44 | k= 5 | CatBoost        (full)] fit= 4.2s pred= 0.1s | Rec@1%= 96.7% | F1=0.688
+    [GPU:0 | wave3_dormant_drain | s44 | k= 5 | XGBoost         (ctx )] fit= 1.8s pred= 0.1s | Rec@1%= 97.0% | F1=0.698
+    [GPU:0 | wave3_dormant_drain | s44 | k= 5 | LightGBM        (ctx )] fit= 2.4s pred= 3.8s | Rec@1%= 95.8% | F1=0.643
+    [GPU:1 | wave3_dormant_drain | s55 | k= 5 | TabPFN-3.5      (full)] fit= 3.1s pred=15.3s | Rec@1%= 99.1% | F1=0.803
+    [GPU:0 | wave3_dormant_drain | s44 | k= 5 | CatBoost        (ctx )] fit= 3.4s pred= 0.1s | Rec@1%= 96.7% | F1=0.670
+    [GPU:1 | wave3_dormant_drain | s55 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.2s pred= 4.9s | Rec@1%= 99.3% | F1=0.824
+    [GPU:1 | wave3_dormant_drain | s55 | k= 5 | XGBoost         (full)] fit= 3.1s pred= 0.1s | Rec@1%= 96.2% | F1=0.755
+    [GPU:0 | wave3_dormant_drain | s44 | k=10 | TabPFN-3.5      (full)] fit= 3.1s pred=15.3s | Rec@1%= 99.4% | F1=0.783
+    [GPU:1 | wave3_dormant_drain | s55 | k= 5 | LightGBM        (full)] fit=11.1s pred= 4.4s | Rec@1%= 98.1% | F1=0.642
+    [GPU:0 | wave3_dormant_drain | s44 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.7s | Rec@1%= 99.1% | F1=0.782
+    [GPU:1 | wave3_dormant_drain | s55 | k= 5 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 92.8% | F1=0.699
+    [GPU:0 | wave3_dormant_drain | s44 | k=10 | XGBoost         (full)] fit= 3.2s pred= 0.1s | Rec@1%= 98.8% | F1=0.698
+    [GPU:1 | wave3_dormant_drain | s55 | k= 5 | XGBoost         (ctx )] fit= 1.8s pred= 0.1s | Rec@1%= 94.1% | F1=0.724
+    [GPU:1 | wave3_dormant_drain | s55 | k= 5 | LightGBM        (ctx )] fit= 2.3s pred= 3.9s | Rec@1%= 93.2% | F1=0.698
+    [GPU:1 | wave3_dormant_drain | s55 | k= 5 | CatBoost        (ctx )] fit= 3.5s pred= 0.2s | Rec@1%= 94.3% | F1=0.714
+    [GPU:0 | wave3_dormant_drain | s44 | k=10 | LightGBM        (full)] fit=12.1s pred= 4.3s | Rec@1%= 98.6% | F1=0.633
+    [GPU:0 | wave3_dormant_drain | s44 | k=10 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 95.7% | F1=0.682
+    [GPU:0 | wave3_dormant_drain | s44 | k=10 | XGBoost         (ctx )] fit= 2.0s pred= 0.1s | Rec@1%= 97.1% | F1=0.712
+    [GPU:0 | wave3_dormant_drain | s44 | k=10 | LightGBM        (ctx )] fit= 2.3s pred= 3.7s | Rec@1%= 97.1% | F1=0.664
+    [GPU:1 | wave3_dormant_drain | s55 | k=10 | TabPFN-3.5      (full)] fit= 3.2s pred=15.5s | Rec@1%= 99.3% | F1=0.797
+    [GPU:0 | wave3_dormant_drain | s44 | k=10 | CatBoost        (ctx )] fit= 3.1s pred= 0.1s | Rec@1%= 96.2% | F1=0.663
+    [GPU:1 | wave3_dormant_drain | s55 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.3s pred= 4.9s | Rec@1%= 99.7% | F1=0.820
+    [GPU:1 | wave3_dormant_drain | s55 | k=10 | XGBoost         (full)] fit= 3.1s pred= 0.1s | Rec@1%= 98.8% | F1=0.719
+    [GPU:0 | wave3_dormant_drain | s44 | k=20 | TabPFN-3.5      (full)] fit= 3.1s pred=15.3s | Rec@1%= 99.7% | F1=0.777
+    [GPU:1 | wave3_dormant_drain | s55 | k=10 | LightGBM        (full)] fit=11.9s pred= 4.2s | Rec@1%= 98.8% | F1=0.620
+    [GPU:0 | wave3_dormant_drain | s44 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.8s | Rec@1%= 99.4% | F1=0.799
+    [GPU:1 | wave3_dormant_drain | s55 | k=10 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 98.4% | F1=0.721
+    [GPU:0 | wave3_dormant_drain | s44 | k=20 | XGBoost         (full)] fit= 3.5s pred= 0.1s | Rec@1%= 99.2% | F1=0.729
+    [GPU:1 | wave3_dormant_drain | s55 | k=10 | XGBoost         (ctx )] fit= 2.1s pred= 0.1s | Rec@1%= 97.9% | F1=0.708
+    [GPU:1 | wave3_dormant_drain | s55 | k=10 | LightGBM        (ctx )] fit= 2.7s pred= 4.0s | Rec@1%= 97.6% | F1=0.642
+    [GPU:1 | wave3_dormant_drain | s55 | k=10 | CatBoost        (ctx )] fit= 3.6s pred= 0.1s | Rec@1%= 97.9% | F1=0.713
+    [GPU:0 | wave3_dormant_drain | s44 | k=20 | LightGBM        (full)] fit=12.5s pred= 4.5s | Rec@1%= 99.2% | F1=0.653
+    [GPU:0 | wave3_dormant_drain | s44 | k=20 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 99.4% | F1=0.684
+    [GPU:0 | wave3_dormant_drain | s44 | k=20 | XGBoost         (ctx )] fit= 1.9s pred= 0.1s | Rec@1%= 97.4% | F1=0.717
+    [GPU:0 | wave3_dormant_drain | s44 | k=20 | LightGBM        (ctx )] fit= 2.2s pred= 3.9s | Rec@1%= 97.4% | F1=0.689
+    [GPU:1 | wave3_dormant_drain | s55 | k=20 | TabPFN-3.5      (full)] fit= 3.3s pred=15.1s | Rec@1%= 99.7% | F1=0.798
+    [GPU:0 | wave3_dormant_drain | s44 | k=20 | CatBoost        (ctx )] fit= 3.5s pred= 0.1s | Rec@1%= 97.5% | F1=0.680
+    [GPU:0] Completed wave3_dormant_drain seed=44 (32 runs) in 244.0s
+    [GPU:1 | wave3_dormant_drain | s55 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.8s | Rec@1%= 99.7% | F1=0.819
+    [GPU:1 | wave3_dormant_drain | s55 | k=20 | XGBoost         (full)] fit= 2.6s pred= 0.1s | Rec@1%= 98.6% | F1=0.717
+    [GPU:0 | wave2_threshold_probe | s11 | k= 0 | TabPFN-3.5      (full)] fit= 3.0s pred=15.1s | Rec@1%= 82.7% | F1=0.826
+    [GPU:1 | wave3_dormant_drain | s55 | k=20 | LightGBM        (full)] fit=11.1s pred= 4.4s | Rec@1%= 98.9% | F1=0.632
+    [GPU:0 | wave2_threshold_probe | s11 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.6s | Rec@1%= 83.9% | F1=0.827
+    [GPU:1 | wave3_dormant_drain | s55 | k=20 | CatBoost        (full)] fit= 4.0s pred= 0.1s | Rec@1%= 98.9% | F1=0.713
+    [GPU:0 | wave2_threshold_probe | s11 | k= 0 | XGBoost         (full)] fit= 2.3s pred= 0.1s | Rec@1%= 81.3% | F1=0.893
+    [GPU:1 | wave3_dormant_drain | s55 | k=20 | XGBoost         (ctx )] fit= 2.1s pred= 0.1s | Rec@1%= 98.2% | F1=0.718
+    [GPU:1 | wave3_dormant_drain | s55 | k=20 | LightGBM        (ctx )] fit= 2.6s pred= 4.0s | Rec@1%= 97.7% | F1=0.646
+    [GPU:0 | wave2_threshold_probe | s11 | k= 0 | LightGBM        (full)] fit= 8.6s pred= 3.8s | Rec@1%= 83.5% | F1=0.881
+    [GPU:1 | wave3_dormant_drain | s55 | k=20 | CatBoost        (ctx )] fit= 4.0s pred= 0.1s | Rec@1%= 98.6% | F1=0.698
+    [GPU:1] Completed wave3_dormant_drain seed=55 (32 runs) in 240.8s
+    [GPU:0 | wave2_threshold_probe | s11 | k= 0 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 77.0% | F1=0.836
+    [GPU:0 | wave2_threshold_probe | s11 | k= 0 | XGBoost         (ctx )] fit= 1.4s pred= 0.1s | Rec@1%= 79.4% | F1=0.859
+    [GPU:0 | wave2_threshold_probe | s11 | k= 0 | LightGBM        (ctx )] fit= 1.6s pred= 2.6s | Rec@1%= 80.6% | F1=0.870
+    [GPU:0 | wave2_threshold_probe | s11 | k= 0 | CatBoost        (ctx )] fit= 2.9s pred= 0.1s | Rec@1%= 77.4% | F1=0.836
+    [GPU:1 | wave2_threshold_probe | s22 | k= 0 | TabPFN-3.5      (full)] fit= 3.2s pred=15.1s | Rec@1%= 82.3% | F1=0.845
+    [GPU:1 | wave2_threshold_probe | s22 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.6s | Rec@1%= 85.5% | F1=0.838
+    [GPU:1 | wave2_threshold_probe | s22 | k= 0 | XGBoost         (full)] fit= 1.7s pred= 0.1s | Rec@1%= 80.2% | F1=0.906
+    [GPU:0 | wave2_threshold_probe | s11 | k= 5 | TabPFN-3.5      (full)] fit= 3.0s pred=14.6s | Rec@1%= 97.7% | F1=0.767
+    [GPU:0 | wave2_threshold_probe | s11 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.5s | Rec@1%= 98.6% | F1=0.821
+    [GPU:1 | wave2_threshold_probe | s22 | k= 0 | LightGBM        (full)] fit= 8.0s pred= 3.1s | Rec@1%= 81.7% | F1=0.878
+    [GPU:0 | wave2_threshold_probe | s11 | k= 5 | XGBoost         (full)] fit= 2.3s pred= 0.1s | Rec@1%= 86.8% | F1=0.698
+    [GPU:1 | wave2_threshold_probe | s22 | k= 0 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 74.6% | F1=0.891
+    [GPU:1 | wave2_threshold_probe | s22 | k= 0 | XGBoost         (ctx )] fit= 1.5s pred= 0.1s | Rec@1%= 76.0% | F1=0.894
+    [GPU:1 | wave2_threshold_probe | s22 | k= 0 | LightGBM        (ctx )] fit= 1.7s pred= 2.7s | Rec@1%= 80.0% | F1=0.869
+    [GPU:1 | wave2_threshold_probe | s22 | k= 0 | CatBoost        (ctx )] fit= 3.6s pred= 0.1s | Rec@1%= 74.0% | F1=0.894
+    [GPU:0 | wave2_threshold_probe | s11 | k= 5 | LightGBM        (full)] fit=10.7s pred= 3.7s | Rec@1%= 88.4% | F1=0.662
+    [GPU:0 | wave2_threshold_probe | s11 | k= 5 | CatBoost        (full)] fit= 3.5s pred= 0.1s | Rec@1%= 84.1% | F1=0.705
+    [GPU:0 | wave2_threshold_probe | s11 | k= 5 | XGBoost         (ctx )] fit= 1.7s pred= 0.1s | Rec@1%= 82.9% | F1=0.685
+    [GPU:0 | wave2_threshold_probe | s11 | k= 5 | LightGBM        (ctx )] fit= 1.8s pred= 2.8s | Rec@1%= 84.7% | F1=0.710
+    [GPU:0 | wave2_threshold_probe | s11 | k= 5 | CatBoost        (ctx )] fit= 3.1s pred= 0.1s | Rec@1%= 84.3% | F1=0.697
+    [GPU:1 | wave2_threshold_probe | s22 | k= 5 | TabPFN-3.5      (full)] fit= 3.2s pred=14.1s | Rec@1%= 96.6% | F1=0.833
+    [GPU:1 | wave2_threshold_probe | s22 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.4s | Rec@1%= 96.1% | F1=0.843
+    [GPU:1 | wave2_threshold_probe | s22 | k= 5 | XGBoost         (full)] fit= 2.1s pred= 0.1s | Rec@1%= 87.0% | F1=0.719
+    [GPU:0 | wave2_threshold_probe | s11 | k=10 | TabPFN-3.5      (full)] fit= 3.0s pred=14.6s | Rec@1%= 99.3% | F1=0.809
+    [GPU:1 | wave2_threshold_probe | s22 | k= 5 | LightGBM        (full)] fit= 9.1s pred= 3.1s | Rec@1%= 85.4% | F1=0.696
+    [GPU:0 | wave2_threshold_probe | s11 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.6s | Rec@1%= 99.3% | F1=0.844
+    [GPU:0 | wave2_threshold_probe | s11 | k=10 | XGBoost         (full)] fit= 2.8s pred= 0.1s | Rec@1%= 90.3% | F1=0.680
+    [GPU:1 | wave2_threshold_probe | s22 | k= 5 | CatBoost        (full)] fit= 3.7s pred= 0.1s | Rec@1%= 82.5% | F1=0.722
+    [GPU:1 | wave2_threshold_probe | s22 | k= 5 | XGBoost         (ctx )] fit= 1.8s pred= 0.1s | Rec@1%= 83.6% | F1=0.733
+    [GPU:1 | wave2_threshold_probe | s22 | k= 5 | LightGBM        (ctx )] fit= 2.2s pred= 3.1s | Rec@1%= 84.1% | F1=0.687
+    [GPU:1 | wave2_threshold_probe | s22 | k= 5 | CatBoost        (ctx )] fit= 3.6s pred= 0.1s | Rec@1%= 81.5% | F1=0.719
+    [GPU:0 | wave2_threshold_probe | s11 | k=10 | LightGBM        (full)] fit=10.5s pred= 3.9s | Rec@1%= 90.3% | F1=0.672
+    [GPU:0 | wave2_threshold_probe | s11 | k=10 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 88.6% | F1=0.740
+    [GPU:0 | wave2_threshold_probe | s11 | k=10 | XGBoost         (ctx )] fit= 1.5s pred= 0.1s | Rec@1%= 89.5% | F1=0.683
+    [GPU:0 | wave2_threshold_probe | s11 | k=10 | LightGBM        (ctx )] fit= 2.0s pred= 3.0s | Rec@1%= 88.8% | F1=0.673
+    [GPU:0 | wave2_threshold_probe | s11 | k=10 | CatBoost        (ctx )] fit= 3.1s pred= 0.1s | Rec@1%= 87.7% | F1=0.673
+    [GPU:1 | wave2_threshold_probe | s22 | k=10 | TabPFN-3.5      (full)] fit= 3.3s pred=14.6s | Rec@1%= 98.2% | F1=0.853
+    [GPU:1 | wave2_threshold_probe | s22 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.6s | Rec@1%= 97.5% | F1=0.891
+    [GPU:1 | wave2_threshold_probe | s22 | k=10 | XGBoost         (full)] fit= 2.1s pred= 0.1s | Rec@1%= 91.3% | F1=0.724
+    [GPU:0 | wave2_threshold_probe | s11 | k=20 | TabPFN-3.5      (full)] fit= 3.0s pred=14.5s | Rec@1%= 99.3% | F1=0.817
+    [GPU:1 | wave2_threshold_probe | s22 | k=10 | LightGBM        (full)] fit= 9.4s pred= 3.2s | Rec@1%= 91.1% | F1=0.690
+    [GPU:0 | wave2_threshold_probe | s11 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.6s | Rec@1%= 99.3% | F1=0.865
+    [GPU:1 | wave2_threshold_probe | s22 | k=10 | CatBoost        (full)] fit= 3.4s pred= 0.1s | Rec@1%= 93.4% | F1=0.750
+    [GPU:0 | wave2_threshold_probe | s11 | k=20 | XGBoost         (full)] fit= 2.6s pred= 0.1s | Rec@1%= 94.1% | F1=0.691
+    [GPU:1 | wave2_threshold_probe | s22 | k=10 | XGBoost         (ctx )] fit= 1.5s pred= 0.1s | Rec@1%= 87.9% | F1=0.722
+    [GPU:1 | wave2_threshold_probe | s22 | k=10 | LightGBM        (ctx )] fit= 2.2s pred= 3.0s | Rec@1%= 89.5% | F1=0.710
+    [GPU:1 | wave2_threshold_probe | s22 | k=10 | CatBoost        (ctx )] fit= 3.5s pred= 0.1s | Rec@1%= 92.9% | F1=0.726
+    [GPU:0 | wave2_threshold_probe | s11 | k=20 | LightGBM        (full)] fit=10.5s pred= 3.5s | Rec@1%= 93.9% | F1=0.645
+    [GPU:0 | wave2_threshold_probe | s11 | k=20 | CatBoost        (full)] fit= 3.8s pred= 0.1s | Rec@1%= 93.7% | F1=0.759
+    [GPU:0 | wave2_threshold_probe | s11 | k=20 | XGBoost         (ctx )] fit= 1.6s pred= 0.1s | Rec@1%= 92.3% | F1=0.712
+    [GPU:0 | wave2_threshold_probe | s11 | k=20 | LightGBM        (ctx )] fit= 2.0s pred= 3.0s | Rec@1%= 89.4% | F1=0.684
+    [GPU:1 | wave2_threshold_probe | s22 | k=20 | TabPFN-3.5      (full)] fit= 3.2s pred=14.4s | Rec@1%= 99.3% | F1=0.880
+    [GPU:0 | wave2_threshold_probe | s11 | k=20 | CatBoost        (ctx )] fit= 3.7s pred= 0.1s | Rec@1%= 94.1% | F1=0.718
+    [GPU:0] Completed wave2_threshold_probe seed=11 (32 runs) in 217.4s
+    [GPU:1 | wave2_threshold_probe | s22 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.5s | Rec@1%= 98.6% | F1=0.861
+    [GPU:1 | wave2_threshold_probe | s22 | k=20 | XGBoost         (full)] fit= 2.2s pred= 0.1s | Rec@1%= 93.2% | F1=0.716
+    [GPU:0 | wave2_threshold_probe | s33 | k= 0 | TabPFN-3.5      (full)] fit= 3.0s pred=15.3s | Rec@1%= 84.7% | F1=0.822
+    [GPU:1 | wave2_threshold_probe | s22 | k=20 | LightGBM        (full)] fit= 9.4s pred= 3.4s | Rec@1%= 92.9% | F1=0.707
+    [GPU:1 | wave2_threshold_probe | s22 | k=20 | CatBoost        (full)] fit= 3.7s pred= 0.1s | Rec@1%= 91.8% | F1=0.763
+    [GPU:0 | wave2_threshold_probe | s33 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.8s | Rec@1%= 85.1% | F1=0.833
+    [GPU:1 | wave2_threshold_probe | s22 | k=20 | XGBoost         (ctx )] fit= 1.6s pred= 0.1s | Rec@1%= 85.6% | F1=0.718
+    [GPU:0 | wave2_threshold_probe | s33 | k= 0 | XGBoost         (full)] fit= 1.8s pred= 0.1s | Rec@1%= 80.0% | F1=0.907
+    [GPU:1 | wave2_threshold_probe | s22 | k=20 | LightGBM        (ctx )] fit= 1.7s pred= 2.9s | Rec@1%= 87.5% | F1=0.711
+    [GPU:1 | wave2_threshold_probe | s22 | k=20 | CatBoost        (ctx )] fit= 3.3s pred= 0.1s | Rec@1%= 94.5% | F1=0.698
+    [GPU:1] Completed wave2_threshold_probe seed=22 (32 runs) in 210.6s
+    [GPU:0 | wave2_threshold_probe | s33 | k= 0 | LightGBM        (full)] fit= 8.7s pred= 3.0s | Rec@1%= 81.7% | F1=0.862
+    [GPU:0 | wave2_threshold_probe | s33 | k= 0 | CatBoost        (full)] fit= 3.6s pred= 0.1s | Rec@1%= 76.0% | F1=0.904
+    [GPU:0 | wave2_threshold_probe | s33 | k= 0 | XGBoost         (ctx )] fit= 1.4s pred= 0.1s | Rec@1%= 76.8% | F1=0.896
+    [GPU:0 | wave2_threshold_probe | s33 | k= 0 | LightGBM        (ctx )] fit= 1.4s pred= 2.6s | Rec@1%= 78.4% | F1=0.885
+    [GPU:0 | wave2_threshold_probe | s33 | k= 0 | CatBoost        (ctx )] fit= 3.1s pred= 0.1s | Rec@1%= 75.8% | F1=0.882
+    [GPU:1 | wave2_threshold_probe | s44 | k= 0 | TabPFN-3.5      (full)] fit= 3.2s pred=15.2s | Rec@1%= 78.2% | F1=0.807
+    [GPU:1 | wave2_threshold_probe | s44 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.7s | Rec@1%= 82.5% | F1=0.824
+    [GPU:1 | wave2_threshold_probe | s44 | k= 0 | XGBoost         (full)] fit= 1.9s pred= 0.1s | Rec@1%= 80.6% | F1=0.883
+    [GPU:0 | wave2_threshold_probe | s33 | k= 5 | TabPFN-3.5      (full)] fit= 3.1s pred=14.6s | Rec@1%= 93.9% | F1=0.775
+    [GPU:1 | wave2_threshold_probe | s44 | k= 0 | LightGBM        (full)] fit= 8.7s pred= 3.3s | Rec@1%= 81.7% | F1=0.870
+    [GPU:0 | wave2_threshold_probe | s33 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.6s | Rec@1%= 93.5% | F1=0.792
+    [GPU:1 | wave2_threshold_probe | s44 | k= 0 | CatBoost        (full)] fit= 4.0s pred= 0.1s | Rec@1%= 74.6% | F1=0.869
+    [GPU:1 | wave2_threshold_probe | s44 | k= 0 | XGBoost         (ctx )] fit= 1.4s pred= 0.1s | Rec@1%= 77.0% | F1=0.924
+    [GPU:0 | wave2_threshold_probe | s33 | k= 5 | XGBoost         (full)] fit= 2.3s pred= 0.1s | Rec@1%= 84.7% | F1=0.729
+    [GPU:1 | wave2_threshold_probe | s44 | k= 0 | LightGBM        (ctx )] fit= 1.9s pred= 2.9s | Rec@1%= 78.6% | F1=0.870
+    [GPU:1 | wave2_threshold_probe | s44 | k= 0 | CatBoost        (ctx )] fit= 3.3s pred= 0.1s | Rec@1%= 74.6% | F1=0.866
+    [GPU:0 | wave2_threshold_probe | s33 | k= 5 | LightGBM        (full)] fit=11.2s pred= 3.5s | Rec@1%= 85.1% | F1=0.680
+    [GPU:0 | wave2_threshold_probe | s33 | k= 5 | CatBoost        (full)] fit= 3.8s pred= 0.1s | Rec@1%= 81.8% | F1=0.719
+    [GPU:0 | wave2_threshold_probe | s33 | k= 5 | XGBoost         (ctx )] fit= 1.6s pred= 0.1s | Rec@1%= 81.6% | F1=0.696
+    [GPU:0 | wave2_threshold_probe | s33 | k= 5 | LightGBM        (ctx )] fit= 2.0s pred= 3.3s | Rec@1%= 82.2% | F1=0.692
+    [GPU:1 | wave2_threshold_probe | s44 | k= 5 | TabPFN-3.5      (full)] fit= 3.2s pred=14.3s | Rec@1%= 95.0% | F1=0.885
+    [GPU:0 | wave2_threshold_probe | s33 | k= 5 | CatBoost        (ctx )] fit= 3.2s pred= 0.1s | Rec@1%= 81.1% | F1=0.700
+    [GPU:1 | wave2_threshold_probe | s44 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.2s pred= 4.5s | Rec@1%= 94.6% | F1=0.866
+    [GPU:1 | wave2_threshold_probe | s44 | k= 5 | XGBoost         (full)] fit= 2.2s pred= 0.1s | Rec@1%= 87.8% | F1=0.683
+    [GPU:0 | wave2_threshold_probe | s33 | k=10 | TabPFN-3.5      (full)] fit= 3.1s pred=14.6s | Rec@1%= 98.2% | F1=0.847
+    [GPU:1 | wave2_threshold_probe | s44 | k= 5 | LightGBM        (full)] fit= 9.8s pred= 3.2s | Rec@1%= 87.8% | F1=0.660
+    [GPU:1 | wave2_threshold_probe | s44 | k= 5 | CatBoost        (full)] fit= 3.8s pred= 0.1s | Rec@1%= 87.1% | F1=0.718
+    [GPU:0 | wave2_threshold_probe | s33 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.7s | Rec@1%= 97.0% | F1=0.856
+    [GPU:1 | wave2_threshold_probe | s44 | k= 5 | XGBoost         (ctx )] fit= 1.6s pred= 0.1s | Rec@1%= 84.7% | F1=0.716
+    [GPU:0 | wave2_threshold_probe | s33 | k=10 | XGBoost         (full)] fit= 2.7s pred= 0.1s | Rec@1%= 87.9% | F1=0.726
+    [GPU:1 | wave2_threshold_probe | s44 | k= 5 | LightGBM        (ctx )] fit= 2.0s pred= 2.9s | Rec@1%= 85.1% | F1=0.683
+    [GPU:1 | wave2_threshold_probe | s44 | k= 5 | CatBoost        (ctx )] fit= 3.5s pred= 0.1s | Rec@1%= 85.8% | F1=0.704
+    [GPU:0 | wave2_threshold_probe | s33 | k=10 | LightGBM        (full)] fit=10.6s pred= 3.3s | Rec@1%= 87.5% | F1=0.697
+    [GPU:0 | wave2_threshold_probe | s33 | k=10 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 84.7% | F1=0.730
+    [GPU:0 | wave2_threshold_probe | s33 | k=10 | XGBoost         (ctx )] fit= 1.6s pred= 0.1s | Rec@1%= 82.9% | F1=0.702
+    [GPU:1 | wave2_threshold_probe | s44 | k=10 | TabPFN-3.5      (full)] fit= 3.3s pred=14.8s | Rec@1%= 96.1% | F1=0.891
+    [GPU:0 | wave2_threshold_probe | s33 | k=10 | LightGBM        (ctx )] fit= 2.0s pred= 2.9s | Rec@1%= 82.2% | F1=0.685
+    [GPU:0 | wave2_threshold_probe | s33 | k=10 | CatBoost        (ctx )] fit= 3.2s pred= 0.1s | Rec@1%= 83.8% | F1=0.725
+    [GPU:1 | wave2_threshold_probe | s44 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.6s | Rec@1%= 94.5% | F1=0.844
+    [GPU:1 | wave2_threshold_probe | s44 | k=10 | XGBoost         (full)] fit= 2.2s pred= 0.1s | Rec@1%= 86.3% | F1=0.678
+    [GPU:0 | wave2_threshold_probe | s33 | k=20 | TabPFN-3.5      (full)] fit= 3.1s pred=14.4s | Rec@1%= 98.2% | F1=0.787
+    [GPU:1 | wave2_threshold_probe | s44 | k=10 | LightGBM        (full)] fit= 9.9s pred= 3.5s | Rec@1%= 88.6% | F1=0.667
+    [GPU:1 | wave2_threshold_probe | s44 | k=10 | CatBoost        (full)] fit= 4.1s pred= 0.1s | Rec@1%= 89.1% | F1=0.721
+    [GPU:0 | wave2_threshold_probe | s33 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.4s | Rec@1%= 96.6% | F1=0.794
+    [GPU:1 | wave2_threshold_probe | s44 | k=10 | XGBoost         (ctx )] fit= 1.6s pred= 0.1s | Rec@1%= 83.1% | F1=0.690
+    [GPU:0 | wave2_threshold_probe | s33 | k=20 | XGBoost         (full)] fit= 2.2s pred= 0.1s | Rec@1%= 96.8% | F1=0.733
+    [GPU:1 | wave2_threshold_probe | s44 | k=10 | LightGBM        (ctx )] fit= 1.8s pred= 3.0s | Rec@1%= 84.7% | F1=0.699
+    [GPU:1 | wave2_threshold_probe | s44 | k=10 | CatBoost        (ctx )] fit= 3.3s pred= 0.1s | Rec@1%= 85.4% | F1=0.704
+    [GPU:0 | wave2_threshold_probe | s33 | k=20 | LightGBM        (full)] fit= 9.9s pred= 3.4s | Rec@1%= 93.8% | F1=0.701
+    [GPU:0 | wave2_threshold_probe | s33 | k=20 | CatBoost        (full)] fit= 3.7s pred= 0.1s | Rec@1%= 90.4% | F1=0.757
+    [GPU:0 | wave2_threshold_probe | s33 | k=20 | XGBoost         (ctx )] fit= 1.6s pred= 0.1s | Rec@1%= 87.7% | F1=0.697
+    [GPU:0 | wave2_threshold_probe | s33 | k=20 | LightGBM        (ctx )] fit= 1.8s pred= 3.0s | Rec@1%= 86.6% | F1=0.699
+    [GPU:1 | wave2_threshold_probe | s44 | k=20 | TabPFN-3.5      (full)] fit= 3.0s pred=14.3s | Rec@1%= 98.6% | F1=0.860
+    [GPU:0 | wave2_threshold_probe | s33 | k=20 | CatBoost        (ctx )] fit= 3.2s pred= 0.1s | Rec@1%= 91.1% | F1=0.715
+    [GPU:0] Completed wave2_threshold_probe seed=33 (32 runs) in 215.4s
+    [GPU:1 | wave2_threshold_probe | s44 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.2s pred= 4.6s | Rec@1%= 98.4% | F1=0.846
+    [GPU:1 | wave2_threshold_probe | s44 | k=20 | XGBoost         (full)] fit= 2.2s pred= 0.1s | Rec@1%= 93.8% | F1=0.699
+    [GPU:1 | wave2_threshold_probe | s44 | k=20 | LightGBM        (full)] fit= 9.3s pred= 3.4s | Rec@1%= 93.8% | F1=0.649
+    [GPU:0 | wave2_threshold_probe | s55 | k= 0 | TabPFN-3.5      (full)] fit= 3.0s pred=15.2s | Rec@1%= 82.9% | F1=0.828
+    [GPU:1 | wave2_threshold_probe | s44 | k=20 | CatBoost        (full)] fit= 3.8s pred= 0.1s | Rec@1%= 93.2% | F1=0.725
+    [GPU:1 | wave2_threshold_probe | s44 | k=20 | XGBoost         (ctx )] fit= 1.6s pred= 0.1s | Rec@1%= 86.3% | F1=0.717
+    [GPU:0 | wave2_threshold_probe | s55 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.2s pred= 4.7s | Rec@1%= 83.9% | F1=0.832
+    [GPU:0 | wave2_threshold_probe | s55 | k= 0 | XGBoost         (full)] fit= 2.1s pred= 0.1s | Rec@1%= 82.3% | F1=0.909
+    [GPU:1 | wave2_threshold_probe | s44 | k=20 | LightGBM        (ctx )] fit= 1.9s pred= 2.9s | Rec@1%= 89.5% | F1=0.683
+    [GPU:1 | wave2_threshold_probe | s44 | k=20 | CatBoost        (ctx )] fit= 3.4s pred= 0.1s | Rec@1%= 90.2% | F1=0.703
+    [GPU:1] Completed wave2_threshold_probe seed=44 (32 runs) in 214.2s
+    [GPU:0 | wave2_threshold_probe | s55 | k= 0 | LightGBM        (full)] fit= 8.8s pred= 3.0s | Rec@1%= 80.8% | F1=0.887
+    [GPU:0 | wave2_threshold_probe | s55 | k= 0 | CatBoost        (full)] fit= 3.5s pred= 0.1s | Rec@1%= 76.8% | F1=0.876
+    [GPU:0 | wave2_threshold_probe | s55 | k= 0 | XGBoost         (ctx )] fit= 1.4s pred= 0.1s | Rec@1%= 82.9% | F1=0.904
+    [GPU:0 | wave2_threshold_probe | s55 | k= 0 | LightGBM        (ctx )] fit= 1.6s pred= 2.5s | Rec@1%= 79.6% | F1=0.896
+    [GPU:1 | wave1_mfs_layering | s22 | k= 0 | TabPFN-3.5      (full)] fit= 3.1s pred=15.6s | Rec@1%= 94.5% | F1=0.975
+    [GPU:0 | wave2_threshold_probe | s55 | k= 0 | CatBoost        (ctx )] fit= 3.0s pred= 0.1s | Rec@1%= 76.6% | F1=0.863
+    [GPU:1 | wave1_mfs_layering | s22 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.2s pred= 4.8s | Rec@1%= 92.1% | F1=0.972
+    [GPU:1 | wave1_mfs_layering | s22 | k= 0 | XGBoost         (full)] fit= 1.6s pred= 0.1s | Rec@1%= 85.7% | F1=0.962
+    [GPU:1 | wave1_mfs_layering | s22 | k= 0 | LightGBM        (full)] fit= 5.7s pred= 1.7s | Rec@1%= 91.0% | F1=0.956
+    [GPU:0 | wave2_threshold_probe | s55 | k= 5 | TabPFN-3.5      (full)] fit= 3.1s pred=14.6s | Rec@1%= 96.9% | F1=0.806
+    [GPU:1 | wave1_mfs_layering | s22 | k= 0 | CatBoost        (full)] fit= 3.3s pred= 0.1s | Rec@1%= 85.7% | F1=0.954
+    [GPU:1 | wave1_mfs_layering | s22 | k= 0 | XGBoost         (ctx )] fit= 1.1s pred= 0.1s | Rec@1%= 87.9% | F1=0.959
+    [GPU:1 | wave1_mfs_layering | s22 | k= 0 | LightGBM        (ctx )] fit= 1.6s pred= 1.3s | Rec@1%= 91.0% | F1=0.952
+    [GPU:0 | wave2_threshold_probe | s55 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.6s | Rec@1%= 97.1% | F1=0.852
+    [GPU:1 | wave1_mfs_layering | s22 | k= 0 | CatBoost        (ctx )] fit= 3.0s pred= 0.1s | Rec@1%= 86.8% | F1=0.945
+    [GPU:0 | wave2_threshold_probe | s55 | k= 5 | XGBoost         (full)] fit= 2.6s pred= 0.1s | Rec@1%= 86.0% | F1=0.722
+    [GPU:0 | wave2_threshold_probe | s55 | k= 5 | LightGBM        (full)] fit= 9.2s pred= 3.4s | Rec@1%= 86.2% | F1=0.676
+    [GPU:0 | wave2_threshold_probe | s55 | k= 5 | CatBoost        (full)] fit= 3.8s pred= 0.1s | Rec@1%= 87.2% | F1=0.713
+    [GPU:1 | wave1_mfs_layering | s22 | k= 5 | TabPFN-3.5      (full)] fit= 3.0s pred=14.9s | Rec@1%= 98.3% | F1=0.846
+    [GPU:0 | wave2_threshold_probe | s55 | k= 5 | XGBoost         (ctx )] fit= 1.5s pred= 0.1s | Rec@1%= 83.9% | F1=0.726
+    [GPU:0 | wave2_threshold_probe | s55 | k= 5 | LightGBM        (ctx )] fit= 1.8s pred= 2.9s | Rec@1%= 84.3% | F1=0.711
+    [GPU:1 | wave1_mfs_layering | s22 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.8s | Rec@1%= 97.6% | F1=0.868
+    [GPU:1 | wave1_mfs_layering | s22 | k= 5 | XGBoost         (full)] fit= 1.8s pred= 0.1s | Rec@1%= 96.4% | F1=0.808
+    [GPU:0 | wave2_threshold_probe | s55 | k= 5 | CatBoost        (ctx )] fit= 3.5s pred= 0.1s | Rec@1%= 84.9% | F1=0.709
+    [GPU:1 | wave1_mfs_layering | s22 | k= 5 | LightGBM        (full)] fit= 8.1s pred= 2.6s | Rec@1%= 97.4% | F1=0.728
+    [GPU:1 | wave1_mfs_layering | s22 | k= 5 | CatBoost        (full)] fit= 3.4s pred= 0.1s | Rec@1%= 95.7% | F1=0.774
+    [GPU:1 | wave1_mfs_layering | s22 | k= 5 | XGBoost         (ctx )] fit= 1.2s pred= 0.1s | Rec@1%= 95.7% | F1=0.813
+    [GPU:0 | wave2_threshold_probe | s55 | k=10 | TabPFN-3.5      (full)] fit= 3.3s pred=14.0s | Rec@1%= 96.8% | F1=0.849
+    [GPU:1 | wave1_mfs_layering | s22 | k= 5 | LightGBM        (ctx )] fit= 1.4s pred= 2.3s | Rec@1%= 97.8% | F1=0.815
+    [GPU:1 | wave1_mfs_layering | s22 | k= 5 | CatBoost        (ctx )] fit= 3.2s pred= 0.1s | Rec@1%= 93.5% | F1=0.752
+    [GPU:0 | wave2_threshold_probe | s55 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.4s | Rec@1%= 96.8% | F1=0.851
+    [GPU:0 | wave2_threshold_probe | s55 | k=10 | XGBoost         (full)] fit= 2.1s pred= 0.1s | Rec@1%= 92.5% | F1=0.731
+    [GPU:0 | wave2_threshold_probe | s55 | k=10 | LightGBM        (full)] fit= 9.6s pred= 3.3s | Rec@1%= 92.0% | F1=0.672
+    [GPU:1 | wave1_mfs_layering | s22 | k=10 | TabPFN-3.5      (full)] fit= 3.0s pred=14.9s | Rec@1%= 98.5% | F1=0.847
+    [GPU:0 | wave2_threshold_probe | s55 | k=10 | CatBoost        (full)] fit= 3.9s pred= 0.1s | Rec@1%= 91.1% | F1=0.705
+    [GPU:0 | wave2_threshold_probe | s55 | k=10 | XGBoost         (ctx )] fit= 1.5s pred= 0.1s | Rec@1%= 87.7% | F1=0.728
+    [GPU:1 | wave1_mfs_layering | s22 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.2s pred= 4.7s | Rec@1%= 97.1% | F1=0.849
+    [GPU:1 | wave1_mfs_layering | s22 | k=10 | XGBoost         (full)] fit= 1.6s pred= 0.1s | Rec@1%= 97.1% | F1=0.815
+    [GPU:0 | wave2_threshold_probe | s55 | k=10 | LightGBM        (ctx )] fit= 1.9s pred= 2.9s | Rec@1%= 87.2% | F1=0.697
+    [GPU:0 | wave2_threshold_probe | s55 | k=10 | CatBoost        (ctx )] fit= 3.8s pred= 0.1s | Rec@1%= 88.8% | F1=0.703
+    [GPU:1 | wave1_mfs_layering | s22 | k=10 | LightGBM        (full)] fit= 7.7s pred= 2.7s | Rec@1%= 98.0% | F1=0.743
+    [GPU:1 | wave1_mfs_layering | s22 | k=10 | CatBoost        (full)] fit= 3.6s pred= 0.1s | Rec@1%= 97.1% | F1=0.870
+    [GPU:1 | wave1_mfs_layering | s22 | k=10 | XGBoost         (ctx )] fit= 1.1s pred= 0.1s | Rec@1%= 97.3% | F1=0.855
+    [GPU:1 | wave1_mfs_layering | s22 | k=10 | LightGBM        (ctx )] fit= 1.4s pred= 2.4s | Rec@1%= 97.8% | F1=0.801
+    [GPU:1 | wave1_mfs_layering | s22 | k=10 | CatBoost        (ctx )] fit= 3.0s pred= 0.1s | Rec@1%= 94.9% | F1=0.854
+    [GPU:0 | wave2_threshold_probe | s55 | k=20 | TabPFN-3.5      (full)] fit= 3.2s pred=14.3s | Rec@1%= 98.2% | F1=0.875
+    [GPU:0 | wave2_threshold_probe | s55 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.4s | Rec@1%= 97.9% | F1=0.868
+    [GPU:0 | wave2_threshold_probe | s55 | k=20 | XGBoost         (full)] fit= 2.2s pred= 0.1s | Rec@1%= 95.0% | F1=0.723
+    [GPU:1 | wave1_mfs_layering | s22 | k=20 | TabPFN-3.5      (full)] fit= 3.0s pred=14.8s | Rec@1%= 99.5% | F1=0.884
+    [GPU:0 | wave2_threshold_probe | s55 | k=20 | LightGBM        (full)] fit= 9.8s pred= 3.4s | Rec@1%= 95.2% | F1=0.716
+    [GPU:1 | wave1_mfs_layering | s22 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.8s | Rec@1%= 98.8% | F1=0.882
+    [GPU:0 | wave2_threshold_probe | s55 | k=20 | CatBoost        (full)] fit= 3.7s pred= 0.1s | Rec@1%= 92.5% | F1=0.723
+    [GPU:1 | wave1_mfs_layering | s22 | k=20 | XGBoost         (full)] fit= 1.9s pred= 0.1s | Rec@1%= 99.0% | F1=0.809
+    [GPU:0 | wave2_threshold_probe | s55 | k=20 | XGBoost         (ctx )] fit= 1.7s pred= 0.1s | Rec@1%= 93.8% | F1=0.716
+    [GPU:0 | wave2_threshold_probe | s55 | k=20 | LightGBM        (ctx )] fit= 2.2s pred= 3.1s | Rec@1%= 90.9% | F1=0.736
+    [GPU:0 | wave2_threshold_probe | s55 | k=20 | CatBoost        (ctx )] fit= 3.8s pred= 0.1s | Rec@1%= 92.9% | F1=0.726
+    [GPU:0] Completed wave2_threshold_probe seed=55 (32 runs) in 212.5s
+    [GPU:1 | wave1_mfs_layering | s22 | k=20 | LightGBM        (full)] fit= 8.3s pred= 3.3s | Rec@1%= 98.5% | F1=0.800
+    [GPU:1 | wave1_mfs_layering | s22 | k=20 | CatBoost        (full)] fit= 3.5s pred= 0.1s | Rec@1%= 98.0% | F1=0.893
+    [GPU:1 | wave1_mfs_layering | s22 | k=20 | XGBoost         (ctx )] fit= 1.3s pred= 0.1s | Rec@1%= 98.0% | F1=0.825
+    [GPU:1 | wave1_mfs_layering | s22 | k=20 | LightGBM        (ctx )] fit= 1.5s pred= 2.2s | Rec@1%= 98.0% | F1=0.819
+    [GPU:1 | wave1_mfs_layering | s22 | k=20 | CatBoost        (ctx )] fit= 3.0s pred= 0.1s | Rec@1%= 94.8% | F1=0.880
+    [GPU:1] Completed wave1_mfs_layering seed=22 (32 runs) in 193.4s
+    [GPU:0 | wave1_mfs_layering | s33 | k= 0 | TabPFN-3.5      (full)] fit= 3.1s pred=15.3s | Rec@1%= 94.1% | F1=0.960
+    [GPU:0 | wave1_mfs_layering | s33 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.8s | Rec@1%= 93.2% | F1=0.977
+    [GPU:0 | wave1_mfs_layering | s33 | k= 0 | XGBoost         (full)] fit= 1.5s pred= 0.1s | Rec@1%= 85.5% | F1=0.955
+    [GPU:1 | wave1_mfs_layering | s44 | k= 0 | TabPFN-3.5      (full)] fit= 2.9s pred=15.1s | Rec@1%= 93.2% | F1=0.965
+    [GPU:0 | wave1_mfs_layering | s33 | k= 0 | LightGBM        (full)] fit= 5.5s pred= 1.5s | Rec@1%= 90.1% | F1=0.960
+    [GPU:0 | wave1_mfs_layering | s33 | k= 0 | CatBoost        (full)] fit= 3.0s pred= 0.1s | Rec@1%= 86.1% | F1=0.969
+    [GPU:1 | wave1_mfs_layering | s44 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.9s | Rec@1%= 92.1% | F1=0.972
+    [GPU:0 | wave1_mfs_layering | s33 | k= 0 | XGBoost         (ctx )] fit= 1.2s pred= 0.1s | Rec@1%= 87.7% | F1=0.951
+    [GPU:1 | wave1_mfs_layering | s44 | k= 0 | XGBoost         (full)] fit= 1.6s pred= 0.1s | Rec@1%= 85.7% | F1=0.944
+    [GPU:0 | wave1_mfs_layering | s33 | k= 0 | LightGBM        (ctx )] fit= 1.6s pred= 1.4s | Rec@1%= 93.0% | F1=0.961
+    [GPU:0 | wave1_mfs_layering | s33 | k= 0 | CatBoost        (ctx )] fit= 3.1s pred= 0.1s | Rec@1%= 84.4% | F1=0.957
+    [GPU:1 | wave1_mfs_layering | s44 | k= 0 | LightGBM        (full)] fit= 6.3s pred= 1.4s | Rec@1%= 89.2% | F1=0.962
+    [GPU:1 | wave1_mfs_layering | s44 | k= 0 | CatBoost        (full)] fit= 3.4s pred= 0.1s | Rec@1%= 86.1% | F1=0.962
+    [GPU:1 | wave1_mfs_layering | s44 | k= 0 | XGBoost         (ctx )] fit= 1.1s pred= 0.1s | Rec@1%= 87.2% | F1=0.953
+    [GPU:1 | wave1_mfs_layering | s44 | k= 0 | LightGBM        (ctx )] fit= 1.6s pred= 1.2s | Rec@1%= 90.5% | F1=0.947
+    [GPU:1 | wave1_mfs_layering | s44 | k= 0 | CatBoost        (ctx )] fit= 3.0s pred= 0.1s | Rec@1%= 86.1% | F1=0.939
+    [GPU:0 | wave1_mfs_layering | s33 | k= 5 | TabPFN-3.5      (full)] fit= 3.3s pred=14.7s | Rec@1%= 99.3% | F1=0.840
+    [GPU:0 | wave1_mfs_layering | s33 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.6s | Rec@1%= 99.3% | F1=0.849
+    [GPU:0 | wave1_mfs_layering | s33 | k= 5 | XGBoost         (full)] fit= 1.7s pred= 0.1s | Rec@1%= 98.3% | F1=0.735
+    [GPU:1 | wave1_mfs_layering | s44 | k= 5 | TabPFN-3.5      (full)] fit= 3.0s pred=14.8s | Rec@1%= 98.1% | F1=0.831
+    [GPU:0 | wave1_mfs_layering | s33 | k= 5 | LightGBM        (full)] fit= 7.8s pred= 2.5s | Rec@1%= 97.5% | F1=0.714
+    [GPU:1 | wave1_mfs_layering | s44 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.7s | Rec@1%= 97.8% | F1=0.840
+    [GPU:0 | wave1_mfs_layering | s33 | k= 5 | CatBoost        (full)] fit= 3.4s pred= 0.1s | Rec@1%= 98.5% | F1=0.797
+    [GPU:1 | wave1_mfs_layering | s44 | k= 5 | XGBoost         (full)] fit= 2.1s pred= 0.1s | Rec@1%= 96.6% | F1=0.794
+    [GPU:0 | wave1_mfs_layering | s33 | k= 5 | XGBoost         (ctx )] fit= 1.3s pred= 0.1s | Rec@1%= 98.0% | F1=0.786
+    [GPU:0 | wave1_mfs_layering | s33 | k= 5 | LightGBM        (ctx )] fit= 1.7s pred= 2.4s | Rec@1%= 98.5% | F1=0.755
+    [GPU:0 | wave1_mfs_layering | s33 | k= 5 | CatBoost        (ctx )] fit= 3.0s pred= 0.1s | Rec@1%= 96.5% | F1=0.784
+    [GPU:1 | wave1_mfs_layering | s44 | k= 5 | LightGBM        (full)] fit= 8.2s pred= 2.9s | Rec@1%= 97.6% | F1=0.731
+    [GPU:1 | wave1_mfs_layering | s44 | k= 5 | CatBoost        (full)] fit= 3.3s pred= 0.1s | Rec@1%= 97.3% | F1=0.748
+    [GPU:1 | wave1_mfs_layering | s44 | k= 5 | XGBoost         (ctx )] fit= 1.2s pred= 0.1s | Rec@1%= 94.4% | F1=0.815
+    [GPU:1 | wave1_mfs_layering | s44 | k= 5 | LightGBM        (ctx )] fit= 1.5s pred= 2.4s | Rec@1%= 97.6% | F1=0.809
+    [GPU:1 | wave1_mfs_layering | s44 | k= 5 | CatBoost        (ctx )] fit= 2.9s pred= 0.1s | Rec@1%= 95.4% | F1=0.801
+    [GPU:0 | wave1_mfs_layering | s33 | k=10 | TabPFN-3.5      (full)] fit= 3.2s pred=14.6s | Rec@1%= 98.0% | F1=0.862
+    [GPU:0 | wave1_mfs_layering | s33 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.6s | Rec@1%= 97.6% | F1=0.867
+    [GPU:0 | wave1_mfs_layering | s33 | k=10 | XGBoost         (full)] fit= 1.6s pred= 0.1s | Rec@1%= 97.3% | F1=0.825
+    [GPU:1 | wave1_mfs_layering | s44 | k=10 | TabPFN-3.5      (full)] fit= 3.0s pred=14.5s | Rec@1%= 98.8% | F1=0.848
+    [GPU:0 | wave1_mfs_layering | s33 | k=10 | LightGBM        (full)] fit= 7.3s pred= 2.6s | Rec@1%= 98.3% | F1=0.725
+    [GPU:1 | wave1_mfs_layering | s44 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.7s | Rec@1%= 98.5% | F1=0.862
+    [GPU:0 | wave1_mfs_layering | s33 | k=10 | CatBoost        (full)] fit= 3.3s pred= 0.1s | Rec@1%= 96.6% | F1=0.857
+    [GPU:0 | wave1_mfs_layering | s33 | k=10 | XGBoost         (ctx )] fit= 1.2s pred= 0.1s | Rec@1%= 97.8% | F1=0.849
+    [GPU:1 | wave1_mfs_layering | s44 | k=10 | XGBoost         (full)] fit= 1.9s pred= 0.1s | Rec@1%= 99.0% | F1=0.813
+    [GPU:0 | wave1_mfs_layering | s33 | k=10 | LightGBM        (ctx )] fit= 1.4s pred= 2.5s | Rec@1%= 98.0% | F1=0.862
+    [GPU:0 | wave1_mfs_layering | s33 | k=10 | CatBoost        (ctx )] fit= 3.4s pred= 0.1s | Rec@1%= 94.9% | F1=0.880
+    [GPU:1 | wave1_mfs_layering | s44 | k=10 | LightGBM        (full)] fit= 8.3s pred= 2.8s | Rec@1%= 98.0% | F1=0.712
+    [GPU:1 | wave1_mfs_layering | s44 | k=10 | CatBoost        (full)] fit= 3.4s pred= 0.1s | Rec@1%= 96.3% | F1=0.824
+    [GPU:1 | wave1_mfs_layering | s44 | k=10 | XGBoost         (ctx )] fit= 1.2s pred= 0.1s | Rec@1%= 98.3% | F1=0.829
+    [GPU:1 | wave1_mfs_layering | s44 | k=10 | LightGBM        (ctx )] fit= 1.6s pred= 2.4s | Rec@1%= 98.3% | F1=0.771
+    [GPU:1 | wave1_mfs_layering | s44 | k=10 | CatBoost        (ctx )] fit= 3.2s pred= 0.1s | Rec@1%= 95.8% | F1=0.799
+    [GPU:0 | wave1_mfs_layering | s33 | k=20 | TabPFN-3.5      (full)] fit= 3.1s pred=14.8s | Rec@1%= 99.2% | F1=0.883
+    [GPU:0 | wave1_mfs_layering | s33 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.6s | Rec@1%= 99.2% | F1=0.900
+    [GPU:0 | wave1_mfs_layering | s33 | k=20 | XGBoost         (full)] fit= 1.7s pred= 0.1s | Rec@1%= 99.0% | F1=0.830
+    [GPU:1 | wave1_mfs_layering | s44 | k=20 | TabPFN-3.5      (full)] fit= 2.9s pred=14.8s | Rec@1%= 99.0% | F1=0.867
+    [GPU:0 | wave1_mfs_layering | s33 | k=20 | LightGBM        (full)] fit= 7.9s pred= 2.7s | Rec@1%= 98.8% | F1=0.805
+    [GPU:1 | wave1_mfs_layering | s44 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.1s pred= 4.7s | Rec@1%= 98.8% | F1=0.883
+    [GPU:0 | wave1_mfs_layering | s33 | k=20 | CatBoost        (full)] fit= 3.3s pred= 0.1s | Rec@1%= 97.8% | F1=0.867
+    [GPU:0 | wave1_mfs_layering | s33 | k=20 | XGBoost         (ctx )] fit= 1.3s pred= 0.1s | Rec@1%= 98.2% | F1=0.859
+    [GPU:1 | wave1_mfs_layering | s44 | k=20 | XGBoost         (full)] fit= 1.9s pred= 0.1s | Rec@1%= 99.0% | F1=0.825
+    [GPU:0 | wave1_mfs_layering | s33 | k=20 | LightGBM        (ctx )] fit= 1.4s pred= 2.3s | Rec@1%= 98.2% | F1=0.800
+    [GPU:0 | wave1_mfs_layering | s33 | k=20 | CatBoost        (ctx )] fit= 3.0s pred= 0.1s | Rec@1%= 96.5% | F1=0.862
+    [GPU:0] Completed wave1_mfs_layering seed=33 (32 runs) in 189.9s
+    [GPU:1 | wave1_mfs_layering | s44 | k=20 | LightGBM        (full)] fit= 8.2s pred= 2.6s | Rec@1%= 98.5% | F1=0.789
+    [GPU:1 | wave1_mfs_layering | s44 | k=20 | CatBoost        (full)] fit= 3.3s pred= 0.1s | Rec@1%= 98.0% | F1=0.861
+    [GPU:1 | wave1_mfs_layering | s44 | k=20 | XGBoost         (ctx )] fit= 1.3s pred= 0.1s | Rec@1%= 98.0% | F1=0.844
+    [GPU:1 | wave1_mfs_layering | s44 | k=20 | LightGBM        (ctx )] fit= 1.3s pred= 2.3s | Rec@1%= 97.8% | F1=0.808
+    [GPU:1 | wave1_mfs_layering | s44 | k=20 | CatBoost        (ctx )] fit= 2.9s pred= 0.1s | Rec@1%= 97.0% | F1=0.858
+    [GPU:1] Completed wave1_mfs_layering seed=44 (32 runs) in 192.6s
+    [GPU:0 | wave1_mfs_layering | s55 | k= 0 | TabPFN-3.5      (full)] fit= 3.0s pred=15.4s | Rec@1%= 94.9% | F1=0.945
+    [GPU:0 | wave1_mfs_layering | s55 | k= 0 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.8s | Rec@1%= 96.5% | F1=0.962
+    [GPU:0 | wave1_mfs_layering | s55 | k= 0 | XGBoost         (full)] fit= 1.5s pred= 0.0s | Rec@1%= 86.6% | F1=0.957
+    [GPU:0 | wave1_mfs_layering | s55 | k= 0 | LightGBM        (full)] fit= 3.7s pred= 1.1s | Rec@1%= 91.6% | F1=0.963
+    [GPU:0 | wave1_mfs_layering | s55 | k= 0 | CatBoost        (full)] fit= 3.0s pred= 0.1s | Rec@1%= 85.9% | F1=0.956
+    [GPU:0 | wave1_mfs_layering | s55 | k= 0 | XGBoost         (ctx )] fit= 1.1s pred= 0.0s | Rec@1%= 83.5% | F1=0.932
+    [GPU:0 | wave1_mfs_layering | s55 | k= 0 | LightGBM        (ctx )] fit= 1.2s pred= 0.9s | Rec@1%= 90.7% | F1=0.957
+    [GPU:0 | wave1_mfs_layering | s55 | k= 0 | CatBoost        (ctx )] fit= 2.9s pred= 0.1s | Rec@1%= 84.8% | F1=0.959
+    [GPU:0 | wave1_mfs_layering | s55 | k= 5 | TabPFN-3.5      (full)] fit= 3.1s pred=15.8s | Rec@1%= 97.8% | F1=0.846
+    [GPU:0 | wave1_mfs_layering | s55 | k= 5 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.7s | Rec@1%= 97.5% | F1=0.847
+    [GPU:0 | wave1_mfs_layering | s55 | k= 5 | XGBoost         (full)] fit= 1.5s pred= 0.1s | Rec@1%= 96.8% | F1=0.762
+    [GPU:0 | wave1_mfs_layering | s55 | k= 5 | LightGBM        (full)] fit= 4.9s pred= 2.0s | Rec@1%= 97.5% | F1=0.713
+    [GPU:0 | wave1_mfs_layering | s55 | k= 5 | CatBoost        (full)] fit= 3.2s pred= 0.1s | Rec@1%= 95.3% | F1=0.778
+    [GPU:0 | wave1_mfs_layering | s55 | k= 5 | XGBoost         (ctx )] fit= 1.1s pred= 0.1s | Rec@1%= 96.5% | F1=0.828
+    [GPU:0 | wave1_mfs_layering | s55 | k= 5 | LightGBM        (ctx )] fit= 1.2s pred= 1.7s | Rec@1%= 96.5% | F1=0.750
+    [GPU:0 | wave1_mfs_layering | s55 | k= 5 | CatBoost        (ctx )] fit= 2.8s pred= 0.1s | Rec@1%= 96.5% | F1=0.777
+    [GPU:0 | wave1_mfs_layering | s55 | k=10 | TabPFN-3.5      (full)] fit= 3.0s pred=14.5s | Rec@1%= 97.8% | F1=0.831
+    [GPU:0 | wave1_mfs_layering | s55 | k=10 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.6s | Rec@1%= 97.8% | F1=0.863
+    [GPU:0 | wave1_mfs_layering | s55 | k=10 | XGBoost         (full)] fit= 1.6s pred= 0.1s | Rec@1%= 97.3% | F1=0.813
+    [GPU:0 | wave1_mfs_layering | s55 | k=10 | LightGBM        (full)] fit= 5.0s pred= 1.9s | Rec@1%= 98.3% | F1=0.725
+    [GPU:0 | wave1_mfs_layering | s55 | k=10 | CatBoost        (full)] fit= 3.2s pred= 0.1s | Rec@1%= 97.3% | F1=0.844
+    [GPU:0 | wave1_mfs_layering | s55 | k=10 | XGBoost         (ctx )] fit= 1.1s pred= 0.1s | Rec@1%= 96.8% | F1=0.833
+    [GPU:0 | wave1_mfs_layering | s55 | k=10 | LightGBM        (ctx )] fit= 1.2s pred= 1.8s | Rec@1%= 97.3% | F1=0.801
+    [GPU:0 | wave1_mfs_layering | s55 | k=10 | CatBoost        (ctx )] fit= 2.8s pred= 0.1s | Rec@1%= 94.8% | F1=0.840
+    [GPU:0 | wave1_mfs_layering | s55 | k=20 | TabPFN-3.5      (full)] fit= 3.0s pred=15.8s | Rec@1%= 98.7% | F1=0.875
+    [GPU:0 | wave1_mfs_layering | s55 | k=20 | TabPFN-3.5-Fast (full)] fit= 1.0s pred= 4.7s | Rec@1%= 98.7% | F1=0.888
+    [GPU:0 | wave1_mfs_layering | s55 | k=20 | XGBoost         (full)] fit= 1.6s pred= 0.1s | Rec@1%= 97.5% | F1=0.825
+    [GPU:0 | wave1_mfs_layering | s55 | k=20 | LightGBM        (full)] fit= 5.0s pred= 2.2s | Rec@1%= 98.0% | F1=0.793
+    [GPU:0 | wave1_mfs_layering | s55 | k=20 | CatBoost        (full)] fit= 3.3s pred= 0.1s | Rec@1%= 97.0% | F1=0.871
+    [GPU:0 | wave1_mfs_layering | s55 | k=20 | XGBoost         (ctx )] fit= 1.1s pred= 0.1s | Rec@1%= 97.5% | F1=0.830
+    [GPU:0 | wave1_mfs_layering | s55 | k=20 | LightGBM        (ctx )] fit= 1.1s pred= 1.7s | Rec@1%= 98.0% | F1=0.821
+    [GPU:0 | wave1_mfs_layering | s55 | k=20 | CatBoost        (ctx )] fit= 2.8s pred= 0.1s | Rec@1%= 93.5% | F1=0.897
+    [GPU:0] Completed wave1_mfs_layering seed=55 (32 runs) in 172.2s
 [4/5] Running isolated inference latency profiling (zero worker contention) ...
-    [LATENCY] TabPFN-3.5      | T4_GPU | p50= 188.1 ms/1k | p95= 190.2 ms/1k | Eff. TPS=35,451
-    [LATENCY] TabPFN-3.5-Fast | T4_GPU | p50=  65.8 ms/1k | p95=  67.4 ms/1k | Eff. TPS=101,342
-    [LATENCY] XGBoost         | T4_GPU | p50=   2.9 ms/1k | p95=   3.2 ms/1k | Eff. TPS=2,285,931
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-/usr/local/lib/python3.13/dist-packages/sklearn/utils/validation.py:2739: UserWarning: X does not have valid feature names, but LGBMClassifier was fitted with feature names
-  warnings.warn(
-    [LATENCY] LightGBM        | T4_GPU | p50=  30.4 ms/1k | p95=  33.1 ms/1k | Eff. TPS=219,206
-    [LATENCY] CatBoost        | T4_GPU | p50=   4.2 ms/1k | p95=   4.7 ms/1k | Eff. TPS=1,567,461
+    [LATENCY] TabPFN-3.5      | T4_GPU | p50= 468.1 ms/1k | p95= 472.7 ms/1k | Eff. TPS=14,241
+    [LATENCY] TabPFN-3.5-Fast | T4_GPU | p50= 146.1 ms/1k | p95= 147.3 ms/1k | Eff. TPS=45,630
+    [LATENCY] XGBoost         | T4_GPU | p50=   3.3 ms/1k | p95=   3.4 ms/1k | Eff. TPS=2,024,567
+    [LATENCY] LightGBM        | T4_GPU | p50=  37.9 ms/1k | p95=  41.6 ms/1k | Eff. TPS=176,092
+    [LATENCY] CatBoost        | T4_GPU | p50=   4.2 ms/1k | p95=   4.8 ms/1k | Eff. TPS=1,585,352
 [5/5] Merging checkpoint CSVs into final metrics tables ...
-Benchmark finished (45 runs, 2 worker(s), eval_mode=full_stream) in 182.8s -> /kaggle/working/outputs
+Benchmark finished (480 runs, 2 worker(s), eval_mode=full_stream) in 1741.6s -> /kaggle/working/outputs
