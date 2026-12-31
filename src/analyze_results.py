@@ -624,11 +624,27 @@ def generate_figures(
     y_pos = np.arange(len(models_present))
     axes[1].barh(y_pos, ret_vals, color=[PALETTE.get(m, "#555555") for m in models_present], height=0.55)
     axes[1].axvline(0.0, color="#222222", linestyle="--", linewidth=1.4)
+    valid_vals = [v for v in ret_vals if not np.isnan(v)]
+    if valid_vals:
+        lo = min(0.0, min(valid_vals))
+        hi = max(0.0, max(valid_vals))
+        span = max(hi - lo, 0.02)
+        left_pad = 0.28 * span if lo < 0 else 0.06 * span
+        right_pad = 0.26 * span if hi > 0 else 0.06 * span
+        axes[1].set_xlim(lo - left_pad, hi + right_pad)
     for i, v in enumerate(ret_vals):
         if not np.isnan(v):
             ha = "left" if v >= 0 else "right"
-            pad = 0.002 if v >= 0 else -0.002
-            axes[1].text(v + pad, i, f"{v:+.4f}", va="center", ha=ha, fontsize=8.5)
+            x_off = 5 if v >= 0 else -5
+            axes[1].annotate(
+                f"{v:+.4f}",
+                xy=(v, i),
+                xytext=(x_off, 0),
+                textcoords="offset points",
+                va="center",
+                ha=ha,
+                fontsize=8.2,
+            )
     axes[1].set_yticks(y_pos)
     axes[1].set_yticklabels(models_present)
     axes[1].invert_yaxis()
