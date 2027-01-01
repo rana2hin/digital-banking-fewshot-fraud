@@ -1,0 +1,512 @@
+\documentclass[preprint,3p,times,sort&compress]{elsarticle}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{xurl}
+\usepackage{hyperref}
+\usepackage{placeins}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!50!black,
+    citecolor=blue!50!black,
+    urlcolor=blue!50!black,
+    pdftitle={Detecting and Attributing Unseen Digital Banking Attacks Using In-Context Tabular Foundation Models},
+    pdfauthor={Md Tuhin Rana, Nadia Mehjabeen Oyshi, Shuvashish Roy}
+}
+
+\journal{a peer-reviewed journal}
+
+\begin{document}
+
+\begin{frontmatter}
+
+\title{Detecting and Attributing Unseen Digital Banking Attacks Using In-Context Tabular Foundation Models}
+
+\author[buet]{Md Tuhin Rana\corref{cor1}}
+\ead{0426056004@cse.buet.ac.bd}
+\cortext[cor1]{Corresponding author. ORCID: 0009-0009-6401-8326.}
+
+\author[seu]{Nadia Mehjabeen Oyshi\fnref{fn2}}
+\ead{nadia.mehjabeenoyshi@seu.edu.bd}
+\fntext[fn2]{ORCID: 0009-0006-2920-9782.}
+
+\author[prime]{Shuvashish Roy}
+\ead{shuvashishroy@gmail.com}
+
+\affiliation[buet]{organization={Data Science, Department of Computer Science and Engineering, Bangladesh University of Engineering and Technology (BUET)},
+            city={Dhaka},
+            country={Bangladesh}}
+
+\affiliation[seu]{organization={Southeast Business School, Southeast University},
+            city={Dhaka},
+            country={Bangladesh}}
+
+\affiliation[prime]{organization={Research and Innovation Division, Prime Bank PLC},
+            city={Dhaka},
+            country={Bangladesh}}
+
+\begin{abstract}
+Digital banking fraud changes faster than supervised classifiers can be relabeled and retrained. When a new attack method begins across mobile apps, internet banking, card payments, or instant transfers, analysts initially have zero confirmed labels ($k=0$) and later gather only 5 to 20 verified cases ($k \in \{5,10,20\}$) during the first days of exposure. This study compares two in-context tabular foundation models (\texttt{TabPFN-3.5} and \texttt{TabPFN-3.5-Fast}) against three gradient-boosted decision tree (GBDT) baselines (\texttt{XGBoost}, \texttt{LightGBM}, and \texttt{CatBoost}) under a single chronological, leakage-checked protocol. Because public banking datasets lack sequential unseen attack waves across linked channels, all experiments run on a reproducible 137,309-transaction synthetic ledger modeling 180 days of Bangladeshi digital banking activity (31 features, three known attack types, three staggered unseen waves, and 7,537 hard benign edge cases). Across 480 full-mode runs (five seeds, three waves, four shot budgets, plus a 4,000-row context-matched GBDT ablation) on dual Nvidia T4 GPUs, \texttt{TabPFN-3.5} reaches higher binary recall at 1.0\% false-positive rate (FPR) than the strongest GBDT (\texttt{LightGBM}) at every shot count: 98.0\% vs.\ 94.2\% at $k=5$ ($p=6.1\times10^{-5}$), 98.5\% vs.\ 95.7\% at $k=10$ ($p=0.0012$), and 99.1\% vs.\ 97.2\% at $k=20$ ($p=0.00098$). It also lifts attack-only Macro-F1 over \texttt{CatBoost} from 0.730 to 0.819 at $k=5$ ($p=6.1\times10^{-5}$) and from 0.763 to 0.834 at $k=10$ ($p=0.0026$), while intercepting 96.2\% vs.\ 82.9\% of 72-hour emerging-wave BDT value at $k=5$ ($p=0.0157$). \texttt{TabPFN-3.5-Fast} scores higher Macro-F1 than full \texttt{TabPFN-3.5} (0.827--0.848) at 3.2$\times$ lower latency (146.1 vs.\ 468.1 ms per 1,000 transactions). At $k=0$, GBDTs achieve higher conditional entropy AUROC (0.991--0.993 vs.\ 0.969 for \texttt{TabPFN-3.5}) because \texttt{TabPFN-3.5} loses separation on low-amount threshold probing (Wave 2), whereas \texttt{TabPFN-3.5} attains the highest unknown discovery rate (69.0\% vs.\ 67.8\% for \texttt{LightGBM}). On T4 GPUs, \texttt{XGBoost} (3.3 ms/1k) and \texttt{CatBoost} (4.2 ms/1k) run far faster than \texttt{TabPFN-3.5}; that speed gap motivates a two-stage screen where a fast tree filter passes 15\% of traffic to an in-context model. We document synthetic-data limits, a constant epoch offset in \texttt{device\_age\_days}, mild causal FPR drift (1.13\%--1.37\% vs.\ 1.0\%), and the non-commercial \texttt{TabPFN-3.5} weight license.
+\end{abstract}
+
+\begin{keyword}
+Digital banking fraud \sep Open-set detection \sep Few-shot learning \sep Tabular foundation models \sep Gradient-boosted decision trees \sep Prior-odds recalibration
+\end{keyword}
+
+\end{frontmatter}
+
+\section{Introduction}
+
+Retail and small-business banking in Bangladesh now spans four linked digital channels: mobile banking apps, internet banking portals, card-based e-commerce and point-of-sale terminals, and instant interbank or mobile financial service (MFS) transfer rails \citep{bangladeshbank2025psr}. Attackers move across those channels. A single fraud campaign can receive small pooled inflows, switch to a new device or subnet, probe a low transfer threshold, and then cash out before batch monitoring detects a pattern.
+
+Production fraud teams usually rely on gradient-boosted decision trees (GBDTs) trained on past confirmed cases \citep{chen2016xgboost,ke2017lightgbm,prokhorenkova2018catboost}. GBDTs perform well on known fraud types, run fast on tabular features, and handle mixed numeric and categorical columns \citep{shwartzziv2022tabular,grinsztajn2022tree}. Two practical problems arise when an attack method appears for the first time:
+
+\begin{enumerate}
+  \item \textbf{Zero-label exposure ($k=0$).} Closed-set classifiers force every flagged transaction into one of the previously known attack classes. An unseen wave is either missed as legitimate or mislabeled as an older scam type, which delays analyst triage and blocks the wrong control rule \citep{scheirer2013open}.
+  \item \textbf{Very few early examples ($k \in \{5, 10, 20\}$).} Chargeback, dispute, and manual review cycles introduce verification delay \citep{dalpozzolo2018realistic}. During the first 72 hours after onset, an institution may confirm only 5 to 20 events of the new attack. Retraining deep tree ensembles on such severe imbalance (hundreds of thousands of normal rows versus 5 new fraud rows) tends to ignore the new class or distort probability calibration.
+\end{enumerate}
+
+Tabular foundation models take a different path. Instead of fitting new decision splits from scratch on each small fraud class, models in the TabPFN family perform in-context prediction in a single forward pass over a support table of labeled examples \citep{hollmann2023tabpfn,hollmann2025tabpfn,priorlabs2026tabpfn3,priorlabs2026tabpfn35}. Prior work reports strong accuracy on small tabular datasets, but it does not answer whether in-context models beat GBDTs when evaluated strictly forward in time on skewed banking streams with unseen attack waves, fixed false-positive limits, open-set routing, and GPU latency budgets.
+
+This paper runs that direct comparison. It makes four concrete contributions:
+
+\begin{enumerate}
+  \item \textbf{Open-set and few-shot banking benchmark.} We evaluate both the zero-label discovery stage ($k=0$, which routes uncertain alerts to \texttt{Unknown}) and the rapid onboarding stage ($k=5, 10, 20$ confirmed cases) using strict chronological splits, sequence-disjoint cutoffs, fixed validation false-positive rates (0.5\% and 1.0\%), and a 72-hour Bangladeshi Taka (BDT) loss-interception metric.
+  \item \textbf{Symmetric, recalibrated comparison.} All five models (\texttt{TabPFN-3.5}, \texttt{TabPFN-3.5-Fast}, \texttt{XGBoost}, \texttt{LightGBM}, \texttt{CatBoost}) score 100\% of test transactions under one shared Bayes prior-odds recalibration \citep{saerens2002adjusting} and one shared open-set routing rule. A context-matched 4,000-row GBDT ablation separates model architecture effects from training-set size.
+  \item \textbf{Reproducible multi-channel synthetic ledger.} We release a seeded 137,309-row ledger modeling 180 days of Bangladeshi banking activity across four personas, four channels, three known attacks, three staggered emerging waves, and 7,537 hard benign edge cases, along with standalone data and code documentation PDFs.
+  \item \textbf{Honest operational assessment.} Alongside strong few-shot gains for \texttt{TabPFN-3.5} and \texttt{TabPFN-3.5-Fast}, we report where GBDTs win (overall $k=0$ entropy AUROC and raw inference speed), why Wave 2 degrades TabPFN open-set separation, how causal FPR drifts slightly above target, and how two-stage Tier-1 $\to$ Tier-2 screening balances throughput against attribution accuracy.
+\end{enumerate}
+
+The remainder of this paper covers related work (Section~\ref{sec:related}), the problem setup and synthetic ledger (Section~\ref{sec:data}), the modeling and evaluation protocol (Section~\ref{sec:method}), experimental results (Section~\ref{sec:results}), practical trade-offs and limitations (Section~\ref{sec:discussion}), and conclusions (Section~\ref{sec:conclusion}).
+
+\section{Related Work}
+\label{sec:related}
+
+\subsection{Digital Banking and Payment Fraud Detection}
+Machine learning for payment fraud relies heavily on behavioral aggregations extracted from transaction history, such as rolling counts, velocity ratios, and periodic time-of-day patterns \citep{bahnsen2016feature}. Dal Pozzolo et al.~\citep{dalpozzolo2018realistic} formalized three conditions that govern real fraud-detection systems: severe class imbalance, concept drift as attackers adapt, and verification latency while analysts inspect only a fraction of alerts. Carcillo et al.~\citep{carcillo2021combining} showed that pairing unsupervised outlier signals with supervised classifiers catches fraud patterns missed by labels alone. When positive cases make up roughly 0.1\% to 2\% of traffic, ROC curves can hide large false-positive costs; precision--recall summaries and recall at fixed low false-positive rates give a clearer picture \citep{saito2015precision}. In Bangladesh, real-time MFS transfers, cards, and bank-app payments operate side by side under Bangladesh Bank payment rules \citep{bangladeshbank2025psr}. That creates cross-channel fraud paths such as pooled MFS mule cash-outs that single-rail datasets do not record.
+
+\subsection{Synthetic and Privacy-Preserving Fraud Benchmarks}
+Real bank logs contain customer identities, account balances, and confidential defense rules, so banks rarely release multi-channel transaction streams. Two well-known public benchmarks address privacy through synthesis. \texttt{PaySim} \citep{lopezrojas2016paysim} simulates mobile-money transfers calibrated from aggregated real logs, while the Bank Account Fraud (BAF) suite \citep{jesus2022turning} releases six one-million-row synthetic account-opening tables generated with privacy noise and temporal splits. Both datasets target binary fraud detection (fraud vs.\ legitimate). Neither includes linked multi-channel attack sequences, multiple staggered unseen attack classes arriving on known calendar dates, or benign hard-negative scenarios (such as device upgrades, travel, and salary spikes) tagged separately for open-set error analysis.
+
+\subsection{Gradient-Boosted Trees and Tabular Foundation Models}
+\texttt{XGBoost} \citep{chen2016xgboost}, \texttt{LightGBM} \citep{ke2017lightgbm}, and \texttt{CatBoost} \citep{prokhorenkova2018catboost} remain standard production baselines on structured tables. Benchmark studies consistently find that tree ensembles match or beat deep neural networks trained per dataset, especially when features are unaligned, skewed, or mixed with uninformative variables \citep{shwartzziv2022tabular,grinsztajn2022tree}. Prior-data fitted networks take a different approach: a Transformer is pretrained on millions of synthetic tabular tasks and predicts test labels in context at inference time \citep{hollmann2023tabpfn}. \texttt{TabPFN} v2 expanded this design to general small-data prediction with calibrated outputs \citep{hollmann2025tabpfn}. Later technical reports scaled context handling, cached inference, and non-i.i.d.\ performance through \texttt{TabPFN-3} \citep{priorlabs2026tabpfn3} and \texttt{TabPFN-3.5} \citep{priorlabs2026tabpfn35}, including a lower-latency \texttt{TabPFN-3.5-Fast} checkpoint. Our work tests whether those advances hold up under strict chronological banking streams with extreme class imbalance and open-set routing.
+
+\subsection{Open-Set Recognition, Prior Shift, and Forgetting}
+Open-set recognition requires a classifier to recognize known classes while flagging inputs from classes absent during training \citep{scheirer2013open}. Early approaches calibrated distance from penultimate feature activations \citep{bendale2016openmax} or thresholded maximum predicted class probability \citep{hendrycks2017baseline}. We adapt that idea to tabular fraud with a two-part conditional uncertainty gate (peak conditional probability and normalized Shannon entropy computed over known attack classes only). Because both subsampled context windows and class-weighted tree training distort class priors, posterior probabilities must be adjusted back to real banking prevalence via Bayes prior-odds recalibration \citep{saerens2002adjusting}. Finally, when a model absorbs newly confirmed attack classes, performance on older known classes must not collapse, a failure mode studied in continual learning as catastrophic forgetting \citep{kirkpatrick2017ewc}.
+
+\section{Problem Setup and Synthetic Multi-Channel Ledger}
+\label{sec:data}
+
+\subsection{Operational Task Formulation}
+Each transaction row $i$ arrives at timestamp $t_i$ with feature vector $x_i \in \mathbb{R}^{28} \times \mathcal{C}^3$ (28 numeric features and 3 categorical attributes), transaction amount $a_i$ in BDT, ground-truth label $y_i \in \{0, 1, \dots, 6\}$, and optional multi-step sequence identifier $s_i$. Label $0$ denotes legitimate activity. Labels $1, 2, 3$ denote attack types known during initial deployment. Labels $4, 5, 6$ denote three unseen attack waves that begin strictly on Days 91, 121, and 151.
+
+For each emerging wave $w \in \{4, 5, 6\}$ and random seed, evaluation proceeds across four shot budgets $k \in \{0, 5, 10, 20\}$:
+\begin{itemize}
+  \item At $k=0$ (open-set discovery), the model sees zero examples of wave $w$. The system must flag wave transactions as anomalous and route them to an \texttt{Unknown} label ($-1$) instead of misassigning them to classes $1$--$3$.
+  \item At $k \in \{5, 10, 20\}$ (few-shot onboarding), the model receives $k$ confirmed examples drawn from the earliest wave pool $M = \max(40, 2k)$ rows, grouped by \texttt{sequence\_id}. Evaluation covers strictly future transactions occurring after $t_{\text{cut}} = \max_{j \in \text{support}} t_j$ with zero shared \texttt{sequence\_id} values. We report metrics over the full remaining wave window and track BDT attack value intercepted during the first 72 hours after $t_{\text{cut}}$ (or after wave onset for $k=0$).
+\end{itemize}
+Earlier waves already onboarded prior to wave $w$'s start day enter the causal history with a cap of 50 confirmed rows per prior wave (\texttt{prior\_wave\_retention\_cap = 50}). This mimics a small case-management archive.
+
+\subsection{Synthetic Multi-Channel Banking Ledger}
+\label{subsec:ledger}
+{\sloppy We built a deterministic five-layer Python simulator (master seed \texttt{20261225}, NumPy \texttt{SeedSequence} with six independent streams) that outputs \nolinkurl{digital_banking_ledger.parquet} (137,309 rows, 40 columns, zero missing values, SHA-256 \nolinkurl{7aebe2308f2761b024fcdd311a4b7af46dd98904b4c7613a442b9405db5b7b4c}). The simulator spans 180 days (January 1 to June 29, 2026, \texttt{Asia/Dhaka}, UTC+6) across 4,000 synthetic accounts divided into four personas: \texttt{salaried} (40\%, 45,387 rows), \texttt{sme\_merchant} (25\%, 58,597 rows), \texttt{student} (20\%, 17,714 rows), and \texttt{retail\_general} (15\%, 15,611 rows), spread across Bangladesh's eight administrative divisions (48\% Dhaka, 16\% Chattogram, 9\% Sylhet, 7\% Rajshahi, 7\% Khulna, 5\% Rangpur, 4\% Barishal, and 4\% Mymensingh). About 8\% of accounts begin dormant (45--120 inactive days).}
+
+{\sloppy Transactions occur on four channels: \texttt{mobile\_app}, \texttt{internet\_banking}, \texttt{card\_ecom\_pos}, and \texttt{instant\_transfer\_rail}. To prevent trivial single-feature rules from solving detection, 7,537 legitimate rows (5.60\% of legitimate traffic) represent benign hard-negative scenarios: device upgrades (1.0\% target share), domestic travel (1.0\%), salary or festival spending spikes (1.2\%), split-bill micro payments (0.8\%), and legitimate returns of dormant accounts (0.5\%). Table~\ref{tab:classes} lists realized counts, active days, median BDT amounts, interquartile ranges, and sequence counts. Total modeled attack value across the 2,600 attack events is 117.9 million BDT. Figure~\ref{fig:timeline} displays the daily volume and stacked emerging-wave surges over Days 1--180.\par}
+
+\begin{table}[t]
+\centering
+\caption{Class distribution of the synthetic multi-channel banking ledger (137,309 rows, 40 columns, 0 nulls). Legitimate class 0 includes 7,537 benign edge cases and 446 Wave 1 pooled inflows.}
+\label{tab:classes}
+\scriptsize
+\setlength{\tabcolsep}{3.6pt}
+\begin{tabular}{@{}clrrrrrp{5.55cm}@{}}
+\toprule
+ID & Class name & Rows & Share (\%) & Days & Med.\ BDT & IQR (BDT) & Pattern summary \\
+\midrule
+0 & \texttt{legitimate} & 134,709 & 98.11 & 1--180 & 4,743 & 1,731--13,612 & Normal traffic + 7,537 edge cases + 446 inflows \\
+1 & \texttt{known\_cred\_ato} & 650 & 0.47 & 1--180 & 27,823 & 11,174--69,689 & Credential takeover (web / mobile app) \\
+2 & \texttt{known\_card\_bin} & 650 & 0.47 & 3--176 & 258 & 158--358 & 3--5 micro card probes + cash-out \\
+3 & \texttt{known\_app\_scam} & 550 & 0.40 & 1--180 & 40,094 & 14,654--119,829 & Push-payment scam on victim's normal device/IP \\
+4 & \texttt{wave1\_mfs\_layering} & 260 & 0.19 & 91--180 & 13,693 & 8,613--22,206 & Mule cash-out after 1--4 pooled inflows (88 in 72h) \\
+5 & \texttt{wave2\_threshold\_probe} & 250 & 0.18 & 121--180 & 3,736 & 1,723--8,483 & Escalating cross-channel threshold probing (94 in 72h) \\
+6 & \texttt{wave3\_dormant\_drain} & 240 & 0.17 & 151--180 & 15,090 & 10,078--28,638 & Staged drain of dormant accounts (111 in 72h) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig5_ledger_wave_timeline.pdf}
+\caption{Daily volume across the 180-day synthetic banking ledger showing legitimate multi-channel traffic, persistent known attacks (Classes 1--3), and staggered onset of emerging Waves 1, 2, and 3 on Days 91, 121, and 151.}
+\label{fig:timeline}
+\end{figure}
+
+{\sloppy Models receive 31 causal features computed strictly from past transactions per account: amount and balance ratios (\texttt{amount\_bdt}, \texttt{log\_amount}, \texttt{amount\_to\_balance\_ratio}, \texttt{amount\_zscore\_user\_30d}), timing signals (\texttt{hour\_sin}, \texttt{hour\_cos}, \texttt{is\_weekend}, \texttt{is\_salary\_window}), device and network state (\texttt{is\_new\_device}, \texttt{device\_age\_days}, \texttt{is\_new\_ip\_subnet}, \texttt{geo\_distance\_km}), authentication friction (\texttt{failed\_logins\_1h}, \texttt{otp\_retries}, \texttt{session\_duration\_sec}, \texttt{login\_to\_txn\_sec}), dormancy and velocity (\texttt{account\_age\_days}, \texttt{days\_since\_last\_txn}, \texttt{txn\_count\_1h}, \texttt{txn\_count\_24h}, \texttt{txn\_sum\_24h}, \texttt{small\_txn\_count\_1h}, \texttt{distinct\_channels\_24h}, \texttt{amount\_step\_ratio}), graph and layering indicators (\texttt{is\_new\_beneficiary}, \texttt{beneficiary\_in\_degree\_24h}, \texttt{pass\_through\_ratio\_1h}, \texttt{inflow\_to\_outflow\_delay\_min}), and three categorical columns (\texttt{channel}, \texttt{txn\_type}, \texttt{user\_persona}). Identifier, label, and timestamp columns are excluded from model inputs. Automated validation (\texttt{validate\_data.py}) caps single-feature AUC at 0.95 and checks minimum wave totals and 72-hour counts.\par}
+
+During documentation auditing, we found one implementation quirk in \texttt{data/src/features.py}: line 57 initializes each account's primary device timestamp relative to Unix epoch 0 (January 1, 1970) while transaction timestamps start on January 1, 2026. As a result, \texttt{device\_age\_days} carries a constant offset of roughly 20,454 days for pre-existing primary devices, while newly observed devices start at 0.0. Because all models receive the same ledger file (preserving the exact Kaggle SHA-256 checksum), rank-based tree splits and relative comparisons between existing and new devices remain unaffected; \texttt{account\_age\_days} has no offset.
+
+Synthetic data is necessary here for three reasons: (1) bank logs cannot be released publicly under customer privacy and banking secrecy rules; (2) real chargeback labels arrive late and miss unreported scams, so exact 72-hour ground truth is rarely available across multiple attack types; and (3) controlled wave onset dates allow clean zero-label ($k=0$) and few-shot ($k \in \{5,10,20\}$) testing with verified absence of pre-onset leakage. Synthetic evaluation does not substitute for validation on live institutional data; Section~\ref{sec:discussion} states this limit plainly.
+
+\subsection{Chronological Splits and Leakage Verification}
+All rows are sorted deterministically by \texttt{(timestamp, account\_id, txn\_id)} using a stable mergesort before splitting. Table~\ref{tab:splits} summarizes the five time windows. Total attack prevalence rises steadily from 1.30\% in Base Train (Days 1--75) to 3.08\% in Wave 3 (Days 151--180) as emerging attack waves accumulate alongside persistent known attacks. Every \texttt{k}-shot episode runs two hard assertions at runtime inside \texttt{sample\_k\_shot\_wave()}: (1) $\min_{i \in \text{eval}} t_i > t_{\text{cut}}$ and (2) zero intersection between support and evaluation \texttt{sequence\_id} sets. Ordinal categorical mappings (\texttt{SafeCategoricalEncoder}) fit strictly on Base Train; unseen future categories map to $-1$ for NumPy/\texttt{XGBoost} and to \texttt{NaN} for \texttt{LightGBM} native categorical splits, while \texttt{CatBoost} receives raw strings.
+
+\begin{table}[t]
+\centering
+\caption{Chronological split windows from \texttt{configs/experiment.yaml}. Validation contains only known classes (0--3) so thresholds and open-set gates never see future wave distributions.}
+\label{tab:splits}
+\scriptsize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{@{}lccccp{6.1cm}@{}}
+\toprule
+Split window & Days & Total rows & Attack rows (\%) & Classes & Role \\
+\midrule
+Base Train & 1--75 & 58,047 & 754 (1.30\%) & 0, 1, 2, 3 & Base supervised training and encoder fitting \\
+Validation / Calibration & 76--90 & 11,427 & 163 (1.43\%) & 0, 1, 2, 3 & Fixed-FPR thresholds ($\tau_{0.5}, \tau_{1.0}$) and open-set gates ($\gamma, \eta$) \\
+Wave 1 test window & 91--120 & 23,022 & 456 (1.98\%) & 0--4 & Wave 1 onset (Day 91); eval cut strictly after $t_{\text{cut}}$ \\
+Wave 2 test window & 121--150 & 21,771 & 517 (2.37\%) & 0--5 & Wave 2 onset (Day 121); prior Wave 1 capped at 50 rows \\
+Wave 3 test window & 151--180 & 23,042 & 710 (3.08\%) & 0--6 & Wave 3 onset (Day 151); prior Waves 1--2 capped at 50 rows \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Method and Experimental Protocol}
+\label{sec:method}
+
+\subsection{Models and Context Construction}
+We evaluate five models under one shared evaluation script (\texttt{src/run\_benchmark.py}):
+\begin{itemize}
+  \item {\sloppy \textbf{\texttt{TabPFN-3.5}} (\texttt{n\_estimators = 4}) and \textbf{\texttt{TabPFN-3.5-Fast}} (\texttt{n\_estimators = 2}) \citep{priorlabs2026tabpfn35}: run on CUDA with FP16 \texttt{autocast}, cached context mode (\texttt{fit\_with\_cache}), automatic memory saving (\texttt{memory\_saving\_mode="auto"}), chunk size 4,096, and \texttt{torch.inference\_mode()}. Because in-context inference uses a bounded context table, \texttt{build\_tabpfn\_context()} builds a 4,000-row stratified window containing: (a) 100\% of the $k$-shot emerging wave rows, (b) up to 400 most-recent rows per known attack class (classes 1--3 plus capped prior waves), and (c) the remaining budget filled with legitimate traffic sampled 60\% from the most recent 30 days and 40\% from earlier days.\par}
+  \item \textbf{\texttt{XGBoost}} \citep{chen2016xgboost}, \textbf{\texttt{LightGBM}} \citep{ke2017lightgbm}, and \textbf{\texttt{CatBoost}} \citep{prokhorenkova2018catboost}: trained in two regimes. In the primary \texttt{full\_history} regime, each GBDT fits on the entire causal history (Base Train + capped prior waves + $k$-shot support). In the \texttt{context\_matched} ablation regime, each GBDT fits on the exact same 4,000-row table given to \texttt{TabPFN-3.5}. This separates model choice from context size. All three GBDTs use dampened inverse-frequency class weights $w_c \propto n_c^{-0.75}$ normalized to mean 1. Early stopping (patience 35) runs on validation data only when every fitted class appears in \texttt{val\_df} (i.e., $k=0$). This avoids class-index errors during emerging waves ($k>0$).
+\end{itemize}
+
+Unmitigated balanced weights ($w_c \propto n_c^{-1}$) would overweight a $k=5$ wave by more than $10{,}000\times$ relative to legitimate rows. That destabilizes tree splits and probability tails. Using exponent $0.75$ retains minority gradient signal while reducing variance, and recording the effective weighted priors $\pi_{\text{eff}}$ allows exact prior-odds recalibration afterwards. GBDT hyperparameters follow fixed defaults (max depth 6, learning rate 0.05, up to 320 estimators, subsampling 0.8) without per-wave tuning; Section~\ref{sec:discussion} lists this as a limitation.
+
+\subsection{Bayes Prior-Odds Recalibration}
+Both stratified TabPFN context windows and class-weighted GBDT training alter the empirical training priors $\pi_{\text{src}}(c)$ relative to causal banking prevalence $\pi_{\text{true}}(c)$. Following Saerens et al.~\citep{saerens2002adjusting}, raw predicted probabilities $p(c \mid x)$ are adjusted via:
+\begin{equation}
+\tilde{p}(c \mid x) = \frac{p(c \mid x)\,\dfrac{\pi_{\text{true}}(c)}{\pi_{\text{src}}(c)}}{\sum_{c' \in \mathcal{A}} p(c' \mid x)\,\dfrac{\pi_{\text{true}}(c')}{\pi_{\text{src}}(c')}},
+\label{eq:bayes}
+\end{equation}
+where $\mathcal{A}$ is the set of active classes ($0$ plus known attacks, plus the new wave class when $k>0$). For newly onboarded waves ($k>0$) whose long-run prevalence is unknown at onset, $\pi_{\text{true}}(w)$ is set to a conservative constant prior of $0.004$ before renormalizing $\pi_{\text{true}}$ to sum to 1. For TabPFN, $\pi_{\text{src}}$ is the exact context proportion; for GBDTs, $\pi_{\text{src}}$ is the effective weight-share vector $\sum_{i: y_i = c} w_i / \sum_j w_j$.
+
+\subsection{Fixed-FPR Calibration and Unified Open-Set Routing}
+From the recalibrated matrix $\tilde{p}$, the binary attack score is:
+\begin{equation}
+s_{\text{attack}}(x) = 1 - \tilde{p}(0 \mid x).
+\label{eq:score}
+\end{equation}
+Let $\mathcal{A}_{+} = \mathcal{A} \setminus \{0\}$ denote active attack classes ($|\mathcal{A}_{+}| = C_{+}$). Conditional attack probabilities, peak conditional confidence, and normalized conditional entropy are:
+\begin{equation}
+q_c(x) = \frac{\tilde{p}(c \mid x)}{\sum_{c' \in \mathcal{A}_{+}} \tilde{p}(c' \mid x) + \epsilon}, \quad
+c_{\max}(x) = \max_{c \in \mathcal{A}_{+}} q_c(x), \quad
+H_{\text{norm}}(x) = -\frac{\sum_{c \in \mathcal{A}_{+}} q_c(x) \ln(\max(q_c(x), \epsilon))}{\ln C_{+}},
+\label{eq:entropy}
+\end{equation}
+with $\epsilon = 10^{-12}$. Rows with total attack mass $\le 10^{-11}$ receive $H_{\text{norm}}(x) = 1.0$ so zero-probability entries never appear artificially confident.
+
+On Validation (Days 76--90), thresholds $\tau_{0.5}$ and $\tau_{1.0}$ are set to the $0.995$ and $0.990$ quantiles of $s_{\text{attack}}(x)$ on legitimate rows ($y=0$) to target 0.5\% and 1.0\% false-positive rates. Open-set gates $\gamma$ and $\eta$ are set to the $0.10$ quantile of $c_{\max}(x)$ and the $0.90$ quantile of $H_{\text{norm}}(x)$ on known validation attacks ($y>0$). Every model uses one shared routing rule at operating threshold $\tau$:
+\begin{equation}
+\hat{y}(x) =
+\begin{cases}
+0 \text{ (legitimate)}, & s_{\text{attack}}(x) < \tau, \\
+-1 \text{ (unknown emerging)}, & s_{\text{attack}}(x) \ge \tau \text{ and } \bigl(c_{\max}(x) < \gamma \text{ or } H_{\text{norm}}(x) > \eta\bigr), \\
+\arg\max_{c \in \mathcal{A}_{+}} q_c(x), & \text{otherwise.}
+\end{cases}
+\label{eq:route}
+\end{equation}
+
+\subsection{Two-Stage Screening and Isolated GPU Latency Protocol}
+To quantify real-time deployment feasibility without distorting primary accuracy comparisons, all primary metrics run in \texttt{full\_stream} mode where every model scores 100\% of test transactions symmetrically. Separately, a lightweight \texttt{LightGBM} Tier-1 binary pre-filter (\texttt{max\_depth = 4}, 150 trees, balanced weights) fits once per seed on Base Train and forwards the top 15\% highest-risk validation slice (mean 15.5\% pass rate on test waves). At $k \in \{10, 20\}$, we record the fraction of attacks captured inside that Tier-1 slice, Tier-2 recall retention relative to full-stream recall, and Tier-2 attack-only Macro-F1.
+
+Latency is measured in an isolated post-pool phase after parallel GPU workers exit, so workers do not contend for CPU or PCIe bandwidth. Twelve batches of 1,000 rows are pre-sampled and pre-encoded before timing (2 warmup, 10 timed batches), bracketed by \texttt{torch.cuda.synchronize()} around \texttt{time.perf\_counter()}. We report median (\texttt{p50}) and \texttt{p95} milliseconds per 1,000 transactions and estimate Tier-2 effective throughput as $(1000 / \text{ms\_per\_txn}) / 0.15$.
+
+\subsection{Hardware, Reproducibility, and Statistical Testing}
+The full benchmark ran on Kaggle using two Nvidia Tesla T4 GPUs (16 GB VRAM each, 4 vCPU). Two spawned worker processes pinned \texttt{CUDA\_VISIBLE\_DEVICES} to GPU 0 and GPU 1 prior to CUDA imports, executing 15 independent \texttt{(wave, seed)} tasks across seeds $\{11, 22, 33, 44, 55\}$. In total, 480 model runs finished in 1,741.62 s (29.0 min): 180 \texttt{full\_history} GBDT runs, 180 \texttt{context\_matched} GBDT runs, and 120 \texttt{context\_4000} TabPFN runs. Peak VRAM stayed flat at 3,453 MB per T4 after explicit \texttt{cleanup()} between episodes, with zero warnings, errors, or NaNs across the 510-line execution log.
+
+For each metric and shot count $k$, \texttt{TabPFN-3.5} is compared against the strongest GBDT on that metric (selected by mean across the 15 \texttt{(wave, seed)} episodes: \texttt{LightGBM} for Recall@1\% FPR and 72-hour value intercepted; \texttt{CatBoost} for attack-only Macro-F1). We compute 1,000-resample paired bootstrap 95\% confidence intervals and two-sided Wilcoxon signed-rank $p$-values over matched episodes.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Binary Interception and 72-Hour Value Intercepted}
+Table~\ref{tab:binary_72h} reports full-stream binary recall at fixed 0.5\% and 1.0\% validation FPR, PR-AUC, and 72-hour emerging-wave BDT value intercepted. Figure~\ref{fig:fewshot} plots Recall@1.0\% FPR and attack-only Macro-F1 against $k$.
+
+\begin{table}[t]
+\centering
+\caption{Binary threat interception at fixed 0.5\% and 1.0\% validation FPR, PR-AUC, and 72-hour emerging-wave value intercepted in full-stream mode (mean $\pm$ SD across 15 wave--seed episodes).}
+\label{tab:binary_72h}
+\scriptsize
+\setlength{\tabcolsep}{4.2pt}
+\begin{tabular}{@{}clcccccc@{}}
+\toprule
+$k$ & Model & Rec.@0.5\% FPR & Rec.@1.0\% FPR & PR-AUC & 72h Val.\ (\%) & 72h Val.\ (BDT) & 72h Exp.\ (BDT) \\
+\midrule
+0  & \texttt{TabPFN-3.5}      & 87.9 $\pm$ 6.5 & 90.8 $\pm$ 6.5 & 0.914 $\pm$ 0.056 & 75.7 $\pm$ 15.1 & 1,461,596 $\pm$ 985,488 & 1,786,881 \\
+0  & \texttt{TabPFN-3.5-Fast} & 88.6 $\pm$ 5.4 & 91.2 $\pm$ 5.4 & 0.919 $\pm$ 0.047 & 79.6 $\pm$ 9.4  & 1,470,352 $\pm$ 946,952 & 1,786,881 \\
+0  & \texttt{XGBoost}         & 82.5 $\pm$ 5.9 & 86.5 $\pm$ 4.9 & 0.888 $\pm$ 0.047 & 61.8 $\pm$ 8.1  & 1,167,287 $\pm$ 761,714 & 1,786,881 \\
+0  & \texttt{LightGBM}        & 85.9 $\pm$ 7.3 & 89.3 $\pm$ 5.9 & 0.903 $\pm$ 0.052 & 68.8 $\pm$ 9.6  & 1,278,993 $\pm$ 795,999 & 1,786,881 \\
+0  & \texttt{CatBoost}        & 80.8 $\pm$ 5.6 & 82.5 $\pm$ 5.0 & 0.863 $\pm$ 0.051 & 56.5 $\pm$ 12.8 & 1,077,401 $\pm$ 688,240 & 1,786,881 \\
+\midrule
+5  & \texttt{TabPFN-3.5}      & 97.0 $\pm$ 2.4 & 98.0 $\pm$ 1.7 & 0.975 $\pm$ 0.017 & 96.2 $\pm$ 4.0  & 1,101,075 $\pm$ 656,666 & 1,136,272 \\
+5  & \texttt{TabPFN-3.5-Fast} & 96.8 $\pm$ 2.3 & 97.8 $\pm$ 1.9 & 0.974 $\pm$ 0.018 & 94.9 $\pm$ 4.9  & 1,090,230 $\pm$ 660,056 & 1,136,272 \\
+5  & \texttt{XGBoost}         & 91.3 $\pm$ 6.5 & 93.5 $\pm$ 5.3 & 0.940 $\pm$ 0.044 & 79.7 $\pm$ 20.5 & 1,015,908 $\pm$ 697,485 & 1,136,272 \\
+5  & \texttt{LightGBM}        & 92.2 $\pm$ 6.6 & 94.2 $\pm$ 5.7 & 0.937 $\pm$ 0.050 & 82.9 $\pm$ 18.6 & 1,042,963 $\pm$ 704,250 & 1,136,272 \\
+5  & \texttt{CatBoost}        & 89.3 $\pm$ 6.4 & 91.8 $\pm$ 5.7 & 0.928 $\pm$ 0.046 & 77.1 $\pm$ 21.9 & 987,066 $\pm$ 672,739   & 1,136,272 \\
+\midrule
+10 & \texttt{TabPFN-3.5}      & 97.8 $\pm$ 1.3 & 98.5 $\pm$ 1.0 & 0.981 $\pm$ 0.011 & 96.1 $\pm$ 4.6  & 1,011,996 $\pm$ 599,251 & 1,048,393 \\
+10 & \texttt{TabPFN-3.5-Fast} & 97.4 $\pm$ 1.6 & 98.1 $\pm$ 1.4 & 0.979 $\pm$ 0.013 & 95.6 $\pm$ 5.0  & 1,008,100 $\pm$ 600,512 & 1,048,393 \\
+10 & \texttt{XGBoost}         & 93.4 $\pm$ 6.2 & 95.5 $\pm$ 4.5 & 0.953 $\pm$ 0.039 & 87.6 $\pm$ 14.4 & 982,417 $\pm$ 631,188   & 1,048,393 \\
+10 & \texttt{LightGBM}        & 93.7 $\pm$ 5.8 & 95.7 $\pm$ 4.3 & 0.950 $\pm$ 0.042 & 90.3 $\pm$ 12.4 & 1,000,151 $\pm$ 626,975 & 1,048,393 \\
+10 & \texttt{CatBoost}        & 92.0 $\pm$ 4.9 & 94.4 $\pm$ 4.1 & 0.951 $\pm$ 0.034 & 84.4 $\pm$ 17.3 & 959,397 $\pm$ 629,526   & 1,048,393 \\
+\midrule
+20 & \texttt{TabPFN-3.5}      & 98.5 $\pm$ 1.0 & 99.1 $\pm$ 0.6 & 0.985 $\pm$ 0.010 & 97.3 $\pm$ 3.9  & 980,972 $\pm$ 573,272   & 1,007,073 \\
+20 & \texttt{TabPFN-3.5-Fast} & 98.1 $\pm$ 1.2 & 98.8 $\pm$ 0.9 & 0.983 $\pm$ 0.011 & 96.7 $\pm$ 4.4  & 976,558 $\pm$ 574,333   & 1,007,073 \\
+20 & \texttt{XGBoost}         & 95.8 $\pm$ 3.7 & 97.4 $\pm$ 2.3 & 0.967 $\pm$ 0.027 & 96.1 $\pm$ 3.9  & 977,224 $\pm$ 576,867   & 1,007,073 \\
+20 & \texttt{LightGBM}        & 95.7 $\pm$ 3.5 & 97.2 $\pm$ 2.4 & 0.962 $\pm$ 0.028 & 96.1 $\pm$ 3.6  & 982,012 $\pm$ 580,304   & 1,007,073 \\
+20 & \texttt{CatBoost}        & 94.4 $\pm$ 3.8 & 96.3 $\pm$ 3.1 & 0.965 $\pm$ 0.027 & 89.1 $\pm$ 11.2 & 950,671 $\pm$ 603,943   & 1,007,073 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig1_fewshot_curves.pdf}
+\caption{Few-shot performance versus shot budget $k \in \{0, 5, 10, 20\}$ (mean $\pm$ 1 SD across 15 episodes): (A) binary recall at 1.0\% FPR and (B) attack-only Macro-F1.}
+\label{fig:fewshot}
+\end{figure}
+
+Paired statistical tests confirm consistent binary gains for \texttt{TabPFN-3.5} over \texttt{LightGBM} (the strongest GBDT on Recall@1.0\% FPR):
+\begin{itemize}
+  \item $k=0$: $+1.50$ percentage points (pp), 95\% CI $[+0.38, +2.57]$, Wilcoxon $p=0.0256$.
+  \item $k=5$: $+3.73$ pp, 95\% CI $[+1.66, +5.84]$, $p=6.1\times10^{-5}$.
+  \item $k=10$: $+2.85$ pp, 95\% CI $[+0.95, +4.86]$, $p=0.0012$.
+  \item $k=20$: $+1.95$ pp, 95\% CI $[+0.91, +3.05]$, $p=0.00098$.
+\end{itemize}
+The gap narrows from $k=5$ to $k=20$ as tree baselines collect more examples of each wave. Across waves, \texttt{TabPFN-3.5} improves most on Wave 2 (\texttt{wave2\_threshold\_probe}), where wave-only binary recall at 1.0\% FPR jumps from 47.2\% ($k=0$) to 87.8\% ($k=5$) and 92.9\% ($k=10$), while GBDTs stay at 48.9\%--55.4\% ($k=5$) and 64.2\%--65.4\% ($k=10$).
+
+For 72-hour BDT value intercepted (Figure~\ref{fig:val72}), \texttt{TabPFN-3.5} outperforms \texttt{LightGBM} significantly at $k=0$ ($+6.86$ pp, 95\% CI $[+2.61, +10.60]$, $p=0.0067$) and $k=5$ ($+13.32$ pp, 95\% CI $[+4.31, +22.44]$, $p=0.0157$). At $k=10$ ($+5.84$ pp, $p=0.248$) and $k=20$ ($+1.14$ pp, $p=0.241$), aggregate differences lose statistical significance because Wave 1 and Wave 3 already saturate near 90\%--100\% across all models. On Wave 2 alone at $k=10$, however, \texttt{TabPFN-3.5} and \texttt{TabPFN-3.5-Fast} still intercept 97.9\% and 97.0\% of 72-hour value compared with 77.0\% (\texttt{LightGBM}), 72.3\% (\texttt{XGBoost}), and 65.7\% (\texttt{CatBoost}). Figure~\ref{fig:rocpr} shows the low-FPR ROC (0\%--2\% FPR) and precision--recall curves for Wave 1 ($k=10$, seed 11). Both curves show tighter separation below 2\% FPR.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig2_72h_value_intercepted.pdf}
+\caption{Percentage of emerging-wave BDT fraud value intercepted within the first 72 hours after cutoff across Waves 1, 2, and 3.}
+\label{fig:val72}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig6_low_fpr_roc_pr.pdf}
+\caption{Operating-point curves on Wave 1 ($k=10$, seed 11): (A) zoomed low-FPR ROC curve (0\%--2\% FPR) and (B) precision--recall curve.}
+\label{fig:rocpr}
+\end{figure}
+
+\subsection{Multi-Class Attack Attribution}
+Binary flagging alone does not tell an analyst which fraud playbook fired. Table~\ref{tab:multiclass} reports attack-only Macro-F1 and per-wave attribution recall at $k>0$ at the 1.0\% FPR operating point. Excluding the 98.11\% legitimate class keeps majority accuracy from hiding missed attack types.
+
+\begin{table}[t]
+\centering
+\caption{Multi-class attack attribution at the 1.0\% FPR operating point: attack-only Macro-F1 and per-wave attribution recall (\%) for $k \in \{5, 10, 20\}$ (mean $\pm$ SD across 15 episodes).}
+\label{tab:multiclass}
+\scriptsize
+\begin{tabular}{@{}clcccc@{}}
+\toprule
+$k$ & Model & Attack Macro-F1 & Wave 1 Recall (\%) & Wave 2 Recall (\%) & Wave 3 Recall (\%) \\
+\midrule
+5  & \texttt{TabPFN-3.5}      & 0.819 $\pm$ 0.031 & 79.6 $\pm$ 7.4  & 48.1 $\pm$ 24.7 & 33.9 $\pm$ 11.5 \\
+5  & \texttt{TabPFN-3.5-Fast} & 0.827 $\pm$ 0.033 & 76.6 $\pm$ 10.3 & 47.3 $\pm$ 17.6 & 31.5 $\pm$ 14.2 \\
+5  & \texttt{XGBoost}         & 0.736 $\pm$ 0.041 & 17.0 $\pm$ 10.2 & 0.0 $\pm$ 0.0   & 0.0 $\pm$ 0.0 \\
+5  & \texttt{LightGBM}        & 0.673 $\pm$ 0.048 & 3.5 $\pm$ 2.8   & 0.0 $\pm$ 0.0   & 0.0 $\pm$ 0.0 \\
+5  & \texttt{CatBoost}        & 0.730 $\pm$ 0.042 & 14.4 $\pm$ 5.8  & 1.1 $\pm$ 1.3   & 0.0 $\pm$ 0.0 \\
+\midrule
+10 & \texttt{TabPFN-3.5}      & 0.834 $\pm$ 0.028 & 77.9 $\pm$ 7.9  & 51.4 $\pm$ 14.3 & 41.4 $\pm$ 16.1 \\
+10 & \texttt{TabPFN-3.5-Fast} & 0.844 $\pm$ 0.028 & 75.8 $\pm$ 9.8  & 48.8 $\pm$ 10.5 & 36.4 $\pm$ 8.9 \\
+10 & \texttt{XGBoost}         & 0.749 $\pm$ 0.053 & 24.9 $\pm$ 2.0  & 0.0 $\pm$ 0.0   & 0.2 $\pm$ 0.4 \\
+10 & \texttt{LightGBM}        & 0.687 $\pm$ 0.041 & 5.7 $\pm$ 3.3   & 0.0 $\pm$ 0.0   & 0.2 $\pm$ 0.4 \\
+10 & \texttt{CatBoost}        & 0.763 $\pm$ 0.070 & 36.3 $\pm$ 6.8  & 4.8 $\pm$ 3.8   & 1.4 $\pm$ 0.9 \\
+\midrule
+20 & \texttt{TabPFN-3.5}      & 0.839 $\pm$ 0.039 & 76.5 $\pm$ 8.1  & 46.3 $\pm$ 21.1 & 37.3 $\pm$ 8.5 \\
+20 & \texttt{TabPFN-3.5-Fast} & 0.848 $\pm$ 0.035 & 76.9 $\pm$ 9.1  & 49.3 $\pm$ 14.0 & 37.7 $\pm$ 8.2 \\
+20 & \texttt{XGBoost}         & 0.756 $\pm$ 0.053 & 27.9 $\pm$ 3.6  & 0.0 $\pm$ 0.0   & 2.1 $\pm$ 1.0 \\
+20 & \texttt{LightGBM}        & 0.713 $\pm$ 0.067 & 18.6 $\pm$ 1.7  & 0.0 $\pm$ 0.0   & 1.6 $\pm$ 1.1 \\
+20 & \texttt{CatBoost}        & 0.773 $\pm$ 0.075 & 44.1 $\pm$ 5.1  & 9.4 $\pm$ 4.7   & 4.7 $\pm$ 2.4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+This is where the gap between model families is widest. At $k=0$ (no new wave class yet), \texttt{TabPFN-3.5} and \texttt{CatBoost} tie on known-attack Macro-F1 (diff $+0.0059$, 95\% CI $[-0.0191, +0.0304]$, $p=0.639$). Once 5 to 20 labeled wave events arrive, \texttt{TabPFN-3.5} pulls far ahead of \texttt{CatBoost}: $+0.0888$ at $k=5$ (95\% CI $[+0.0707, +0.1075]$, $p=6.1\times10^{-5}$), $+0.0716$ at $k=10$ (95\% CI $[+0.0387, +0.1022]$, $p=0.0026$), and $+0.0654$ at $k=20$ (95\% CI $[+0.0368, +0.0923]$, $p=0.0012$). On Waves 2 and 3, all three GBDTs rarely assign transactions directly to the newly onboarded class: even at $k=20$, \texttt{XGBoost} and \texttt{LightGBM} record 0.0\% attribution recall on Wave 2 and 1.6\%--2.1\% on Wave 3, while \texttt{CatBoost} reaches only 9.4\% and 4.7\%. By contrast, \texttt{TabPFN-3.5} attributes 76.5\%--79.6\% of Wave 1, 46.3\%--51.4\% of Wave 2, and 33.9\%--41.4\% of Wave 3 directly to the right attack label. \texttt{TabPFN-3.5-Fast} achieves slightly higher Macro-F1 than full \texttt{TabPFN-3.5} across all three shot counts (0.827, 0.844, and 0.848). Figure~\ref{fig:conf} illustrates this transition for \texttt{TabPFN-3.5} on Wave 1 (seed 11): at $k=0$, 81\% of Wave 1 events route cleanly to \texttt{Unknown} and 19\% to \texttt{Legit} (0\% misassigned to known attacks); at $k=20$, 63\% route directly to \texttt{Wave 1}, 32\% remain flagged as \texttt{Unknown}, and missed alerts drop to 6\%.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig3_confusion_k0_vs_k20.pdf}
+\caption{Normalized confusion matrices for \texttt{TabPFN-3.5} on Wave 1 (seed 11): (A) zero-label open-set discovery ($k=0$) and (B) after onboarding 20 confirmed examples ($k=20$).}
+\label{fig:conf}
+\end{figure}
+
+\subsection{Open-Set Discovery at \texorpdfstring{$k=0$}{k=0} and Known-Attack Retention}
+Table~\ref{tab:openset} summarizes zero-label open-set discovery and catastrophic-forgetting checks at $k=20$. Figure~\ref{fig:entropy} shows the $\log_{10}$-scale normalized conditional entropy density separating known attacks from Wave 1 (seed 11, \texttt{TabPFN-3.5}, gate $\eta = 9.09\times10^{-4}$, AUROC $= 1.000$).
+
+\begin{table}[t]
+\centering
+\caption{Open-set emerging-threat discovery at $k=0$ and change in known-attack Macro-F1 from $k=0$ to $k=20$ (mean $\pm$ SD across 15 episodes).}
+\label{tab:openset}
+\scriptsize
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Model & Unknown Discovery Rate (\%) & Entropy AUROC ($k=0$) & Entropy AUROC (Flagged) & Known Retention $\Delta$F1 ($k=20$) \\
+\midrule
+\texttt{TabPFN-3.5}      & 69.0 $\pm$ 23.2 & 0.969 $\pm$ 0.046 & 0.940 $\pm$ 0.089 & $+0.0148 \pm 0.0557$ \\
+\texttt{TabPFN-3.5-Fast} & 68.4 $\pm$ 21.2 & 0.953 $\pm$ 0.056 & 0.919 $\pm$ 0.104 & $+0.0204 \pm 0.0438$ \\
+\texttt{XGBoost}         & 58.9 $\pm$ 14.2 & 0.992 $\pm$ 0.011 & 0.991 $\pm$ 0.012 & $+0.0040 \pm 0.0206$ \\
+\texttt{LightGBM}        & 67.8 $\pm$ 17.6 & 0.993 $\pm$ 0.008 & 0.993 $\pm$ 0.007 & $-0.0094 \pm 0.0260$ \\
+\texttt{CatBoost}        & 46.9 $\pm$ 13.8 & 0.991 $\pm$ 0.010 & 0.986 $\pm$ 0.014 & $+0.0056 \pm 0.0152$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.83\textwidth]{figures/fig4_openset_entropy_dist.pdf}
+\caption{Normalized conditional entropy density ($\log_{10}$ scale) separating known attacks (Classes 1--3) from unseen Wave 1 ($k=0$, seed 11, \texttt{TabPFN-3.5}). The dashed vertical line marks the validation-calibrated gate $\eta = 9.09\times10^{-4}$.}
+\label{fig:entropy}
+\end{figure}
+
+Table~\ref{tab:openset} reveals an important split result. All three GBDTs outperform \texttt{TabPFN-3.5} on aggregate $k=0$ entropy AUROC (0.991--0.993 vs.\ 0.969 for \texttt{TabPFN-3.5} and 0.953 for \texttt{TabPFN-3.5-Fast}), yet \texttt{TabPFN-3.5} posts the highest Unknown Discovery Rate (69.0\% vs.\ 67.8\% for \texttt{LightGBM}, 58.9\% for \texttt{XGBoost}, and 46.9\% for \texttt{CatBoost}). Breaking $k=0$ results down by wave explains why:
+\begin{itemize}
+  \item \textbf{Wave 1:} \texttt{TabPFN-3.5} achieves 81.9\% UDR and 1.000 entropy AUROC (vs.\ 70.3\% UDR / 1.000 for \texttt{LightGBM}, 57.2\% / 1.000 for \texttt{XGBoost}, and 56.2\% / 0.998 for \texttt{CatBoost}).
+  \item \textbf{Wave 3:} \texttt{TabPFN-3.5} achieves 87.5\% UDR and 0.991 entropy AUROC (leading all GBDTs on both metrics: 87.0\% / 0.982 for \texttt{LightGBM}, 76.3\% / 0.976 for \texttt{XGBoost}, and 56.0\% / 0.978 for \texttt{CatBoost}).
+  \item \textbf{Wave 2:} \texttt{TabPFN-3.5} drops to 37.8\% UDR and 0.915 entropy AUROC (Fast: 39.9\% / 0.880), whereas \texttt{LightGBM} keeps 46.0\% / 0.998, \texttt{XGBoost} 43.1\% / 0.999, and \texttt{CatBoost} 28.4\% / 0.996.
+\end{itemize}
+Wave 2 (\texttt{wave2\_threshold\_probe}) produces low-amount cross-channel probes, and TabPFN assigns sharper conditional certainty to existing classes on some of those events. That pulls down its average entropy AUROC and raises variance across waves ($\pm 23.2$ pp UDR SD). Conversely, GBDTs show high entropy separation on Wave 2 but miss more alerts at the binary gate $\tau_{1.0}$ (only 28.4\%--46.0\% UDR). On known-attack retention from $k=0$ to $k=20$, none of the models suffer severe forgetting: deltas stay near zero or slightly positive ($+0.0040$ to $+0.0204$), except for a small drop on \texttt{LightGBM} ($-0.0094$ at $k=20$; $-0.0315$ at $k=5$).
+
+\subsection{Context-Matched Ablation}
+One plausible objection is that \texttt{TabPFN-3.5} wins on few-shot attribution only because its 4,000-row stratified context window has a higher attack density than the full ledger. Figure~\ref{fig:ablation} and Table~\ref{tab:ablation} test that hypothesis by giving all three GBDTs the exact same 4,000-row context table (\texttt{context\_matched}).
+
+\begin{table}[t]
+\centering
+\caption{Context-matched ablation at $k=10$: comparing GBDTs trained on the full causal history versus the identical 4,000-row stratified table used by \texttt{TabPFN-3.5} (mean across 15 episodes).}
+\label{tab:ablation}
+\scriptsize
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Model & Training regime & Recall @ 1.0\% FPR & Attack Macro-F1 & 72h Value Int.\ (\%) \\
+\midrule
+\texttt{TabPFN-3.5}      & \texttt{context\_4000}     & 98.5\% & 0.834 & 96.1\% \\
+\texttt{TabPFN-3.5-Fast} & \texttt{context\_4000}     & 98.1\% & 0.844 & 95.6\% \\
+\texttt{XGBoost}         & \texttt{full\_history}     & 95.5\% & 0.749 & 87.6\% \\
+\texttt{XGBoost}         & \texttt{context\_matched}  & 93.8\% & 0.754 & 82.2\% \\
+\texttt{LightGBM}        & \texttt{full\_history}     & 95.7\% & 0.687 & 90.3\% \\
+\texttt{LightGBM}        & \texttt{context\_matched}  & 93.9\% & 0.722 & 85.1\% \\
+\texttt{CatBoost}        & \texttt{full\_history}     & 94.4\% & 0.763 & 84.4\% \\
+\texttt{CatBoost}        & \texttt{context\_matched}  & 93.2\% & 0.752 & 81.4\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig7_ablation_and_retention.pdf}
+\caption{(A) Architecture ablation at $k=10$ comparing \texttt{full\_history} GBDTs, 4,000-row \texttt{context\_matched} GBDTs, and \texttt{TabPFN-3.5}. (B) Change in known-attack Macro-F1 from $k=0$ to $k=20$.}
+\label{fig:ablation}
+\end{figure}
+
+Giving GBDTs the 4,000-row stratified context slightly lifts \texttt{LightGBM} Macro-F1 ($0.687 \to 0.722$) and \texttt{XGBoost} Macro-F1 ($0.749 \to 0.754$), lowers \texttt{CatBoost} Macro-F1 ($0.763 \to 0.752$), and reduces binary Recall@1.0\% FPR and 72-hour value intercepted for all three GBDTs (by 1.2--1.8 pp and 3.0--5.4 pp, respectively). Even under identical rows, \texttt{TabPFN-3.5} stays $+0.080$ to $+0.112$ Macro-F1 ahead of every context-matched GBDT at $k=10$. That gap comes from the in-context model architecture; context subsampling alone does not reproduce it.
+
+\subsection{Inference Latency, Two-Stage Screening, and FPR Drift}
+Table~\ref{tab:latency} and Figure~\ref{fig:latency} report isolated Tesla T4 inference latency alongside two-stage Tier-1 $\to$ Tier-2 screening metrics (mean 15.5\% pass rate and 94.5\% attack capture at $k=10$ and $k=20$).
+
+\begin{table}[t]
+\centering
+\caption{Isolated Tesla T4 GPU inference latency (pre-encoded batches of 1,000 rows) and two-stage Tier-1 $\to$ Tier-2 recall retention relative to full-stream scoring.}
+\label{tab:latency}
+\scriptsize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model & Hardware & p50 (ms/1k) & p95 (ms/1k) & Tier-2 Eff.\ TPS & Tier-2 Rec.\ Ret.\ (\%) \\
+\midrule
+\texttt{TabPFN-3.5}      & T4\_GPU & 468.1 & 472.7 & 14,241    & 94.7 $\pm$ 4.2 \\
+\texttt{TabPFN-3.5-Fast} & T4\_GPU & 146.1 & 147.3 & 45,630    & 94.8 $\pm$ 4.1 \\
+\texttt{XGBoost}         & T4\_GPU & 3.3   & 3.4   & 2,024,567 & 95.6 $\pm$ 3.6 \\
+\texttt{LightGBM}        & T4\_GPU & 37.9  & 41.6  & 176,092   & 95.7 $\pm$ 3.4 \\
+\texttt{CatBoost}        & T4\_GPU & 4.2   & 4.8   & 1,585,352 & 96.0 $\pm$ 3.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/fig8_latency_pareto.pdf}
+\caption{Tesla T4 speed--accuracy Pareto frontier comparing median inference latency ($\log$ ms per 1,000 transactions) against $k=20$ attack-only Macro-F1. Bubble area scales with Tier-2 effective throughput.}
+\label{fig:latency}
+\end{figure}
+
+Latency separates the two model families sharply. \texttt{XGBoost} (3.3 ms/1k) and \texttt{CatBoost} (4.2 ms/1k) run roughly $110\times$ to $142\times$ faster than \texttt{TabPFN-3.5} (468.1 ms/1k). \texttt{TabPFN-3.5-Fast} narrows that cost by $3.2\times$ to 146.1 ms/1k (45,630 effective TPS behind a 15\% Tier-1 filter) while retaining slightly higher Macro-F1 (0.848 vs.\ 0.839 at $k=20$). Across all five models, Tier-1 filtering retains 94.7\%--96.0\% of full-stream recall, and Tier-2 Macro-F1 at $k=20$ stays close to full-stream scores (0.845 for \texttt{TabPFN-3.5} and 0.850 for \texttt{TabPFN-3.5-Fast}).
+
+Finally, actual test FPR drifts mildly above the nominal validation target across all models because thresholds calibrated on Days 76--90 face growing behavioral spread on Days 91--180. Mean realized FPR at the nominal 1.0\% operating point is 1.13\% ($\pm$0.14\%) for \texttt{CatBoost}, 1.33\% ($\pm$0.12\%) for \texttt{XGBoost}, 1.34\% ($\pm$0.12\%) for \texttt{TabPFN-3.5-Fast}, 1.36\% ($\pm$0.14\%) for \texttt{TabPFN-3.5}, and 1.37\% ($\pm$0.11\%) for \texttt{LightGBM}. At the 0.5\% target, realized FPR ranges from 0.58\% (\texttt{CatBoost}) to 0.78\% (\texttt{LightGBM}), with \texttt{TabPFN-3.5} at 0.77\%. Comparing models at nominal validation thresholds remains fair because all five drift in the same direction by comparable amounts; live banking systems should re-calibrate $\tau$ on rolling legitimate windows.
+
+\FloatBarrier
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Operational Deployment Pattern}
+No single model wins every axis. \texttt{XGBoost} and \texttt{CatBoost} process over 1.5 million effective transactions per second per T4 GPU and maintain high entropy AUROC across waves, whereas \texttt{TabPFN-3.5-Fast} scores 3.2$\times$ faster than full \texttt{TabPFN-3.5}, catches more emerging attacks at $k=5$--$10$, and attributes newly onboarded waves with Macro-F1 0.827--0.848 compared with 0.673--0.773 for GBDTs. A practical architecture pairs both strengths:
+\begin{enumerate}
+  \item A fast GBDT Tier-1 filter scores 100\% of live transactions in single-digit milliseconds per thousand rows and passes the top risk slice (roughly 15\%, or lower depending on analyst capacity) to Tier 2.
+  \item An in-context Tier-2 model (\texttt{TabPFN-3.5-Fast} or equivalent) runs on the forwarded slice using the latest confirmed $k$-shot support rows without triggering a full retrain, attributing known and newly confirmed attack waves while routing uncertain events to analyst review.
+  \item Once a wave accumulates hundreds of verified cases, teams can fold it into periodic GBDT retraining to lower Tier-2 GPU cost.
+\end{enumerate}
+
+Licensing affects deployment directly: while the \texttt{TabPFN} library code uses Apache License 2.0, Prior Labs distributes \texttt{TabPFN-3.5} model weights under a non-commercial license that permits research and internal benchmarking but requires a separate commercial agreement for production bank use. Institutions planning live deployment must verify licensing terms before using proprietary checkpoints.
+
+\FloatBarrier
+\subsection{Limitations and Threats to Validity}
+Six concrete limits bound the claims in this study:
+\begin{enumerate}
+  \item \textbf{Synthetic-only data.} Although the ledger mimics multi-channel Bangladeshi banking features and includes 7,537 benign edge cases, attack rules remain cleaner and more regular than live adversaries who mimic normal customer sessions. Real recall and FPR on an institutional stream will likely be lower and noisier.
+  \item \textbf{Unmodeled label delay and noise.} Our $k$-shot sampler assumes the first $k$ confirmed examples carry clean ground-truth labels and arrive early in the wave. Real bank investigations suffer false negatives, analyst disagreement, and multi-day chargeback lags \citep{dalpozzolo2018realistic}.
+  \item \textbf{Feature simulator quirk.} Primary device ages in \texttt{device\_age\_days} carry a constant $\approx$20,454-day offset from Unix epoch initialization (Section~\ref{subsec:ledger}). New devices remain at 0.0, so relative ordering is preserved across all models, yet future simulator releases should anchor primary device ages to \texttt{t0 = 2026-01-01}.
+  \item \textbf{Fixed GBDT hyperparameters.} GBDT baselines use consistent practical defaults without per-wave Bayesian tuning, whereas \texttt{TabPFN-3.5} requires no task-specific hyperparameter tuning. Tuned GBDTs might narrow part of the attribution gap, though tuning is hard when a wave has only 5 to 10 labeled rows.
+  \item \textbf{Weak Wave 2 entropy separation for TabPFN.} On low-amount cross-channel threshold probing ($k=0$), \texttt{TabPFN-3.5} and \texttt{TabPFN-3.5-Fast} lose entropy AUROC (0.915 and 0.880) relative to GBDTs (0.996--0.999). Adding distance-to-support or hybrid GBDT--TabPFN uncertainty scores is a natural engineering fix.
+  \item \textbf{Mild FPR drift.} Realized test FPR averaged 1.13\%--1.37\% against the 1.0\% validation target. Fixed thresholds calibrated on a static 15-day window drift slightly as traffic composition shifts over subsequent months.
+\end{enumerate}
+
+\FloatBarrier
+\section{Conclusion}
+\label{sec:conclusion}
+
+This study compared two in-context tabular foundation models (\texttt{TabPFN-3.5}, \texttt{TabPFN-3.5-Fast}) against three GBDT baselines (\texttt{XGBoost}, \texttt{LightGBM}, \texttt{CatBoost}) on zero-label discovery ($k=0$) and few-shot onboarding ($k=5,10,20$) of unseen multi-channel digital banking attacks. Under a strict chronological, leakage-checked protocol spanning 480 full-mode runs, \texttt{TabPFN-3.5} beats the strongest GBDT on binary recall at 1.0\% FPR across all shot budgets ($+1.5$ to $+3.7$ pp, all $p \le 0.0256$), lifts 72-hour BDT value intercepted at $k=0$ and $k=5$ ($+6.9$ and $+13.3$ pp), and increases attack-only Macro-F1 by $+0.065$ to $+0.089$ at $k \ge 5$ (all $p \le 0.0026$). Context-matched ablation confirms those gains hold when GBDTs train on the identical 4,000-row table. At the same time, GBDTs remain far faster (3.3--4.2 ms/1k vs.\ 146.1--468.1 ms/1k on a T4 GPU) and separate unseen Wave 2 probing more cleanly by entropy at $k=0$. These results support pairing a fast GBDT Tier-1 filter with \texttt{TabPFN-3.5-Fast} as a Tier-2 attribution stage when few confirmed examples exist. The next validation step is testing this same pipeline on anonymized real bank transaction logs with delayed dispute labels and commercial-license compliance.
+
+\begingroup
+\small
+\vspace{-4pt}
+\section*{CRediT authorship contribution statement}
+\textbf{Md Tuhin Rana:} Conceptualization, Methodology, Software, Data curation, Investigation, Visualization, Writing -- original draft. \textbf{Nadia Mehjabeen Oyshi:} Validation, Formal analysis, Writing -- review \& editing. \textbf{Shuvashish Roy:} Domain supervision, Banking threat taxonomy, Writing -- review \& editing.
+
+\vspace{-4pt}
+\section*{Declaration of competing interest}
+The authors declare that they have no known competing financial interests or personal relationships that could have appeared to influence the work reported in this paper.
+
+\vspace{-4pt}
+\section*{Funding}
+This research received no specific grant from funding agencies in the public, commercial, or not-for-profit sectors.
+
+\vspace{-4pt}
+\section*{Data and code availability}
+{\sloppy All benchmark scripts, notebook code, tables, figures, synthetic ledger generator code, and standalone PDF documentation files (\nolinkurl{data_documentation/digital_banking_ledger_documentation.pdf} and \nolinkurl{code_documentation/kaggle_code_documentation.pdf}) are publicly available at \url{https://github.com/rana2hin/digital-banking-fewshot-fraud} (full Kaggle run commit \texttt{0aef6e9}). Regenerating the full 137,309-row ledger with master seed \texttt{20261225} reproduces SHA-256 \nolinkurl{7aebe2308f2761b024fcdd311a4b7af46dd98904b4c7613a442b9405db5b7b4c}.\par}
+\endgroup
+
+\vspace{-4pt}
+{\def\bibfont{\scriptsize}%
+\setlength{\bibsep}{0pt}%
+\bibliographystyle{elsarticle-num}
+\bibliography{references}
+}
+
+\end{document}
